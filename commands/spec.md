@@ -6,11 +6,11 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
 
 ## 지금 여기
 
-!`${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh`
+- 레포 문맥: !`${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh`
 
 ## docs 는 언제 것인가
 
-!`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha`
+- docs 시점: !`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha`
 
 ## 할 일
 

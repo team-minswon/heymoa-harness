@@ -6,15 +6,15 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
 
 ## 지금 여기
 
-!`${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh`
+- 레포 문맥: !`${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh`
 
 ## docs 는 언제 것인가
 
-!`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha`
+- docs 시점: !`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha`
 
-## 이미 있는 프로젝트
+## 번호는 어디까지 갔나
 
-!`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --ls projects/ 2>/dev/null | sed -n 's|^projects/\(PRO-[0-9]*-[^/]*\)/.*|\1|p' | sort -u -t- -k2 -n | tail -8`
+- 마지막 프로젝트들: !`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --ls projects/ 2>/dev/null | sed -n 's|^projects/\(PRO-[0-9]*-[^/]*\)/.*|\1|p' | sort -u -t- -k2 -n | tail -8`
 
 ## 할 일
 

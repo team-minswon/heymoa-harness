@@ -5,7 +5,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh:*), Bash(git:*
 
 ## 판정 결과
 
-!`${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh`
+- 레포 문맥: !`${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh`
 
 ## 할 일
 
