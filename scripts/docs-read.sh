@@ -109,14 +109,24 @@ _spec_path() {
   printf '%s\n' "$hit"
 }
 
+# `_cat "$(_spec_path …)"` 처럼 쓰면 안 됩니다. `$( )` 는 서브셸이라 그 안의
+# `exit 5` 가 바깥을 못 죽이고, `_cat` 이 빈 인자를 받아 "경로가 필요합니다(2)"로
+# 바뀌어 나갑니다. plan 게이트는 5 를 보고 "spec 이 없다"를 판단하므로 조용히
+# 틀립니다. 변수로 먼저 받고 종료 코드를 확인한 뒤 부릅니다.
 case "${1:-}" in
   --sha)   _fetch; _provenance "$(_ref_for "${2:-}")"; echo ;;
   --ls)    _fetch; _ls "${2:-}" ;;
   --cat)   _fetch; _cat "${2:-}" ;;
   --project)   _fetch; _project_dir "${2:?PRO 번호가 필요합니다}" ;;
-  --prd)       _fetch; _cat "$(_project_dir "${2:?PRO 번호가 필요합니다}")/prd.md" ;;
   --spec-path) _fetch; _spec_path "${2:?APP 번호가 필요합니다}" ;;
-  --spec)      _fetch; _cat "$(_spec_path "${2:?APP 번호가 필요합니다}")" ;;
+  --prd)
+    _fetch
+    p="$(_project_dir "${2:?PRO 번호가 필요합니다}")" || exit $?
+    _cat "$p/prd.md" ;;
+  --spec)
+    _fetch
+    p="$(_spec_path "${2:?APP 번호가 필요합니다}")" || exit $?
+    _cat "$p" ;;
   ""|-h|--help)
     sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \?//' ;;
   *) _fetch; _cat "$1" ;;

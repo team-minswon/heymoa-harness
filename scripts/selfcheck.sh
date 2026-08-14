@@ -87,6 +87,15 @@ if [ -d "$D" ]; then
   [ "$s1" = "$s2" ] && ok "워킹트리 그대로"     || bad "워킹트리가 더러워졌습니다"
 fi
 
+head_ "게이트 종료 코드"
+# writing-a-plan 은 "spec 이 없다(5)"를 보고 멈춥니다. 다른 코드로 나오면 게이트가
+# 조용히 안 걸립니다. `$( )` 안의 die 가 서브셸만 죽여서 한 번 그렇게 틀렸습니다.
+_rc() { "$S/docs-read.sh" "$@" >/dev/null 2>&1; printf '%s' "$?"; }
+[ "$(_rc --spec APP-999999)" = 5 ] && ok "없는 spec → 5" || bad "없는 spec 이 5가 아닙니다"
+[ "$(_rc --prd PRO-999)"     = 5 ] && ok "없는 PRD → 5"  || bad "없는 PRD 가 5가 아닙니다"
+[ "$(_rc --cat no/such.md)"  = 5 ] && ok "없는 파일 → 5" || bad "없는 파일이 5가 아닙니다"
+[ "$(_rc --spec APP-120)"    = 0 ] && ok "있는 spec → 0" || bad "있는 spec 이 0이 아닙니다"
+
 head_ "경로별 ref 가 갈린다"
 r1="$("$S/docs-read.sh" --sha 2>&1 >/dev/null | head -1)"
 r2="$("$S/docs-read.sh" --sha architecture/ 2>&1 >/dev/null | head -1)"
