@@ -1,0 +1,13 @@
+{
+  "name": "moa",
+  "displayName": "HeyMoa 공통 하네스",
+  "version": "0.1.0",
+  "description": "HeyMoa 팀의 기획·합의 문서 파이프라인과 개발 계측. PRD → 프로젝트 → 이슈 → spec → plan 을 표준 양식으로 몰고, 이슈별 시간·토큰을 잰다",
+  "author": {
+    "name": "team-minswon",
+    "url": "https://github.com/team-minswon"
+  },
+  "repository": "https://github.com/team-minswon/heymoa-harness",
+  "keywords": ["heymoa", "linear", "docs", "workflow", "metrics"],
+  "hooks": "./hooks/hooks.json"
+}

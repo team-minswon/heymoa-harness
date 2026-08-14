@@ -1,0 +1,16 @@
+{
+  "name": "heymoa",
+  "owner": {
+    "name": "team-minswon",
+    "url": "https://github.com/team-minswon"
+  },
+  "description": "HeyMoa 팀 내부 Claude Code 확장",
+  "plugins": [
+    {
+      "name": "moa",
+      "source": "./",
+      "description": "기획·합의 문서 파이프라인과 개발 계측",
+      "version": "0.1.0"
+    }
+  ]
+}
