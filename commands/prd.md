@@ -1,5 +1,5 @@
 ---
-description: 제품 기능을 캐물어 PRD 로 만들고 docs 레포에 PR 을 냅니다
+description: 제품 요구사항을 확인해 PRD를 작성하고 docs 레포에 PR을 엽니다
 argument-hint: "[주제 | PRO-번호]"
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
 ---
@@ -26,6 +26,3 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
 새로 만들 때 번호는 위 목록의 마지막 다음이다 — 재사용하지 않는다.
 
 `$1` 이 비었으면 무엇을 프로젝트로 만들지 묻는다.
-
-**근거는 `docs/product/` 에서 온다.** 코드가 있다거나 이슈에 적혀 있다는 것은
-제품 판단의 근거가 아니다. 확인 못 한 숫자는 "미확인"이라고 적는다.

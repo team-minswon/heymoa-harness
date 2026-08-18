@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 이 하네스가 아직 맞는지 봅니다. 고친 뒤 이걸 돌립니다.
 #
-# 여기 있는 것은 전부 **한 번씩 실제로 틀렸던 것**입니다. 새 함정을 밟으면
-# 고치는 김에 여기에 줄을 더하세요. 그래야 다음에 같은 것을 안 밟습니다.
+# 여기 있는 검사는 실제로 발생한 오류를 재현합니다. 같은 오류가 반복되지 않도록
+# 수정할 때 관련 검사를 함께 추가합니다.
 
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,11 +35,40 @@ for f in "$here"/skills/*/SKILL.md; do
   d="$(sed -n 's/^description: *//p' "$f" | head -1)"
   [ "$n" = "$b" ] || bad "skills/$b — name 이 '$n' 입니다"
   [ -n "$d" ]     || bad "skills/$b — description 이 없습니다"
+  [ -s "$(dirname "$f")/references/rules.md" ] \
+    || bad "skills/$b — references/rules.md 가 없습니다"
+  [ -s "$(dirname "$f")/references/flow.md" ] \
+    || bad "skills/$b — references/flow.md 가 없습니다"
 done
 [ $fail -eq 0 ] && ok "스킬 프론트매터 $(ls -d "$here"/skills/*/ | wc -l | tr -d ' ')개"
 for f in "$here"/commands/*.md; do
   head -1 "$f" | grep -q '^---$' || bad "commands/$(basename "$f") — 프론트매터가 없습니다"
 done
+[ ! -d "$here/templates" ] && ok "최상위 templates 없음" || bad "templates/ 가 아직 남아 있습니다"
+for f in \
+  writing-a-prd/references/prd.md \
+  writing-a-prd/references/architecture.md \
+  writing-a-prd/references/contract.md \
+  opening-a-project/references/project.md \
+  writing-an-issue/references/issue.md \
+  writing-a-spec/references/spec.md \
+  writing-a-plan/references/plan.md
+do
+  [ -s "$here/skills/$f" ] && ok "skills/$f" || bad "skills/$f 가 없습니다"
+done
+style_pattern='닿.{0}는[[:space:]]+곳|문서가[[:space:]]+산.{0}다|spec[[:space:]]*을[[:space:]]*공.{0}격|캐.{0}묻|같은[[:space:]]+그림을[[:space:]]+보고|PR[[:space:]]*을[[:space:]]*내립.{0}니다'
+if grep -R -n -E "$style_pattern" \
+  "$here/README.md" "$here/commands" "$here/rules" "$here/skills" >/dev/null 2>&1; then
+  bad "문서에 모호하거나 역할극 성격의 표현이 남아 있습니다"
+else
+  ok "문서 표현 규칙"
+fi
+jq -e '.hooks.Stop[0].hooks | any(.command | endswith("/monitor.sh"))' \
+  "$here/hooks/hooks.json" >/dev/null 2>&1 \
+  && ok "monitor.sh 는 Stop hook" || bad "monitor.sh 가 Stop hook 에 없습니다"
+jq -e '.hooks.SessionStart[0].hooks | all(.command | endswith("/monitor.sh") | not)' \
+  "$here/hooks/hooks.json" >/dev/null 2>&1 \
+  && ok "SessionStart 는 전체 집계를 안 함" || bad "SessionStart 에 monitor.sh 가 걸렸습니다"
 
 head_ "레포 판정"
 for r in docs heymoa-server heymoa-web heymoa-ai heymoa-infra heymoa-ontology heymoa-harness; do
@@ -49,8 +78,8 @@ for r in docs heymoa-server heymoa-web heymoa-ai heymoa-infra heymoa-ontology he
   [ "$got" = "$r" ] && ok "$r" || bad "$r → '$got' 로 잡혔습니다"
 done
 
-head_ "모르는 레포는 exit 3 으로 죽는다"
-# 조용한 기본값이 잘못된 라벨·브랜치를 만들고 Linear 에 흔적을 남깁니다
+head_ "등록되지 않은 레포는 exit 3으로 종료한다"
+# 암묵적 기본값이 잘못된 라벨·브랜치를 만들고 Linear에 남는 것을 막습니다
 tmp="$(mktemp -d)"; git -C "$tmp" init -q
 ( cd "$tmp" && "$S/repo-context.sh" >/dev/null 2>&1 ); rc=$?
 [ $rc -eq 3 ] && ok "exit 3" || bad "exit $rc (3 이어야 합니다)"
@@ -70,7 +99,7 @@ else
 fi
 
 head_ "한글 경로가 살아 나온다 (core.quotepath)"
-# 안 붙이면 projects/ 매치가 144 → 1 로 줄어듭니다. 조용히 틀립니다.
+# 안 붙이면 projects/ 매치가 144 → 1로 줄지만 성공으로 처리됩니다.
 n="$("$S/docs-read.sh" --ls projects/ 2>/dev/null | wc -l | tr -d ' ')"
 k="$("$S/docs-read.sh" --ls projects/ 2>/dev/null | grep -c '[가-힣]')"
 [ "${n:-0}" -gt 100 ] && ok "projects/ 아래 $n 건" || bad "projects/ 가 $n 건뿐입니다 — quotepath 를 놓쳤습니다"
@@ -89,7 +118,7 @@ fi
 
 head_ "게이트 종료 코드"
 # writing-a-plan 은 "spec 이 없다(5)"를 보고 멈춥니다. 다른 코드로 나오면 게이트가
-# 조용히 안 걸립니다. `$( )` 안의 die 가 서브셸만 죽여서 한 번 그렇게 틀렸습니다.
+# 오류를 감지하지 못합니다. `$( )` 안의 die가 서브셸만 종료하기 때문입니다.
 _rc() { "$S/docs-read.sh" "$@" >/dev/null 2>&1; printf '%s' "$?"; }
 [ "$(_rc --spec APP-999999)" = 5 ] && ok "없는 spec → 5" || bad "없는 spec 이 5가 아닙니다"
 [ "$(_rc --prd PRO-999)"     = 5 ] && ok "없는 PRD → 5"  || bad "없는 PRD 가 5가 아닙니다"
@@ -111,6 +140,20 @@ printf '{"hook_event_name":"Stop","session_id":"s","transcript_path":"/tmp/t.jso
 [ -s "$mt/runs/"*/agents.tsv ] 2>/dev/null && ok "귀속을 적었다" || bad "agents.tsv 가 비었습니다"
 printf 'not json at all' | MOA_METRICS_DIR="$mt" "$S/meter.sh"; rc=$?
 [ $rc -eq 0 ] && ok "깨진 입력에도 exit 0" || bad "깨진 입력에 exit $rc"
+
+mkdir -p "$mt/projects/sample"
+printf '%s\n' \
+  '{"gitBranch":"feat/app-123/sample","cwd":"/work/heymoa-server","timestamp":"2026-08-18T00:00:00Z","message":{"usage":{"input_tokens":10,"output_tokens":2}}}' \
+  '{"timestamp":"2026-08-18T00:00:01Z","message":{"usage":{"input_tokens":5,"output_tokens":1}}}' \
+  >"$mt/projects/sample/session.jsonl"
+printf '{"hook_event_name":"Stop"}' \
+  | CLAUDE_PROJECTS_DIR="$mt/projects" MOA_METRICS_DIR="$mt" "$S/monitor.sh"; rc=$?
+[ $rc -eq 0 ] && ok "monitor.sh 가 exit 0" || bad "monitor.sh 가 exit $rc"
+[ -s "$mt/metrics.tsv" ] && ok "자동 집계를 썼다" || bad "metrics.tsv 가 비었습니다"
+grep -q $'status\tok' "$mt/monitor.status" 2>/dev/null \
+  && ok "모니터 상태가 ok" || bad "모니터 상태가 ok 가 아닙니다"
+MOA_METRICS_DIR="$mt" "$S/monitor.sh" --status >/dev/null 2>&1 \
+  && ok "모니터 상태를 조회한다" || bad "monitor.sh --status 가 실패했습니다"
 rm -rf "$mt"
 
 # 이슈를 **줄**이 아니라 **파일** 단위로 붙여야 합니다. 줄마다 gitBranch 를

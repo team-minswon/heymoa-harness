@@ -1,7 +1,7 @@
 ---
 description: 이슈·프로젝트별로 들어간 시간과 토큰을 봅니다
 argument-hint: "[APP-번호 | PRO-번호]"
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh:*)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/monitor.sh:*)
 ---
 
 ## 할 일
@@ -14,6 +14,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh:*)
 | `APP-<번호>` | `${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh --issue $1` |
 | `PRO-<번호>` | `${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh --project $1` |
 | `--rollup` | `${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh --rollup` |
+| `--status` | `${CLAUDE_PLUGIN_ROOT}/scripts/monitor.sh --status` |
 
 훑는 데 몇 분 걸린다. 한 번만 돌린다.
 
@@ -26,6 +27,6 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh:*)
   브랜치 이름 규칙을 안 지킨 작업이다
 - 프로젝트가 `·` 로 나오면 그 이슈의 spec 이 docs 에 없어서 PRO 를 못 붙인 것이다
 
-**무엇을 답하려는 셈인가** — 설계를 두껍게 하면 구현이 싸지는가.
-그래서 총합만 보지 말고 `--issue` 로 레포·직군을 갈라 본다. 총합만 보면
+**지표의 목적** — 설계를 구체화하면 구현 비용이 줄어드는지 확인합니다.
+그래서 총합만 보지 말고 `--issue`로 레포·직군을 나눠 확인한다. 총합만 보면
 한쪽으로 옮긴 것을 아낀 것으로 착각한다.

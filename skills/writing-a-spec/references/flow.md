@@ -1,0 +1,118 @@
+# spec 작성 흐름
+
+spec 은 **구현 착수 때** 씁니다. 이슈를 만들 때가 아닙니다 — 그때는 아직 무엇을
+정해야 할지도 모릅니다.
+
+spec은 팀이 함께 검토하는 정본이므로 **docs 레포에 저장합니다.**
+
+## 저장·양식·동기화
+
+- **저장**: docs 레포의
+  `projects/PRO-<번호>-<이름>/spec/APP-<번호>/spec.md`입니다. 프로젝트 폴더는
+  `docs-read.sh --project`로 찾고, `docs-commit.sh` worktree에서 PR로 합칩니다.
+- **양식**: `${CLAUDE_PLUGIN_ROOT}/skills/writing-a-spec/references/spec.md`를 그대로
+  씁니다. 같은 APP의 spec이 있으면 새 파일을 만들지 않고 그 파일을 고칩니다.
+- **동기화**: Linear 이슈·댓글과 머지된 PRD를 입력으로 읽고, 읽은 docs ref와 SHA를
+  spec 머리에 남깁니다. spec PR을 열면 이슈에 결정 요약과 PR 링크를 댓글 하나로
+  남깁니다. PR이 `origin/main`에 머지된 뒤 다음 `writing-a-plan` 단계가 이 경로와 SHA를
+  다시 읽으므로, spec 본문을 Linear나 plan에 복사하지 않습니다.
+
+## 1. 문맥을 모읍니다
+
+```bash
+${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh
+${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --prd PRO-15
+${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha
+```
+
+읽는 것: 이슈 본문과 댓글 · 그 프로젝트의 PRD · 건드릴 계약
+(`contracts/specs/*.yml`) · 관련 ADR · 지금 코드.
+
+**`--sha` 값을 확인합니다.** spec 머리의 `- 읽은 문서:`에 기록합니다.
+
+이미 spec이 있으면 새로 만들지 말고 **기존 파일을 고칩니다.** spec은 하나만 유지합니다.
+
+## 2. 의사결정을 확인합니다
+
+`clarifying-decisions` skill을 씁니다. spec에서 확인할 내용은 다음과 같습니다.
+
+- 어느 대안을 왜 버리나 — 이게 안 나오면 첫 아이디어를 적게 됩니다
+- 계약을 깨나. 깬다면 누가 먼저 배포돼야 하나
+- 실패를 즉시 감지할 수 있는가
+- 못 되돌리는 지점이 어디인가 (데이터가 이미 바뀐 뒤)
+- 이번에 일부러 안 할 것은 무엇인가
+
+**계약이 뭐라고 정했는지·코드가 어떻게 생겼는지는 묻지 않고 열어봅니다.**
+
+**사용자가 설계 결정과 위험 요약을 확인하기 전에는 쓰지 않습니다.**
+
+## 3. worktree를 준비합니다
+
+docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`rules/reading-docs.md`).
+
+```bash
+${CLAUDE_PLUGIN_ROOT}/scripts/docs-commit.sh --prepare --branch docs/app-123/agent-tools
+# → MOA_DOCS_WT=… MOA_DOCS_BRANCH=… MOA_DOCS_BASE=…
+```
+
+브랜치는 `docs/app-<번호>/<영문-slug>` 입니다. slug 는 작업 브랜치와 같게 씁니다.
+
+## 4. 씁니다
+
+**Write 도구로** `$MOA_DOCS_WT/<spec 경로>` 에 씁니다. 셸 heredoc 으로 넘기지
+않습니다 — 한글·백틱·`$` 가 섞인 문서는 셸을 통과하면 깨집니다.
+
+경로는 이렇게 얻습니다.
+
+```bash
+${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --project PRO-15
+# → projects/PRO-15-관측-스택-Grafana-이관
+```
+
+**폴더 이름을 추측하지 마세요.** 한글이고, Linear 프로젝트 제목에서 케밥으로 바꾸는
+규칙이 확실하지 않습니다. 위 명령으로 정확한 경로를 확인합니다.
+
+양식은 같은 폴더의 `spec.md`입니다. 절을 빼거나 더하지 않습니다.
+
+특히 다음 두 절은 비워 둘 수 없습니다.
+
+- `## 무엇을 포기했나` — 비면 설계가 아니라 첫 아이디어입니다
+- `## 어떻게 실패하나` — 비면 위험을 안 본 것입니다
+
+문체는 **평어**입니다 (docs 의 설명 산문). 이슈 댓글과 PR 본문은 존댓말입니다.
+
+## 5. PR을 엽니다
+
+```bash
+${CLAUDE_PLUGIN_ROOT}/scripts/docs-commit.sh --finish \
+  --branch docs/app-123/agent-tools \
+  --title "[APP-123] 도구 승인 UX 설계" \
+  --body-file <본문 파일>
+```
+
+- 제목은 **명사형**으로 끝냅니다
+- 본문에 `Closes APP-123` 은 쓰지 않습니다 — 이건 docs 레포 PR 이고, 이슈를 닫는 것은
+  구현 PR 입니다. 대신 이슈를 링크합니다
+- `exit 6` 이면 `projects/` 밖 파일이 섞인 것입니다. **정본을 고치려 한 것이므로**
+  그 파일을 되돌리고, 정본 갱신은 사람이 별도 PR 로 한다고 알립니다
+
+먼저 `--dry-run` 으로 무엇이 커밋될지 보여주고 사람의 확인을 받는 것을 권합니다.
+
+## 6. 남깁니다
+
+이슈에 **② 설계 확정** 댓글 하나를 답기 직전에
+`${CLAUDE_PLUGIN_ROOT}/skills/picking-up-an-issue/references/tracking.md`의 댓글 규칙만 읽습니다.
+무엇을 정했고 무엇을 일부러 안 했나, 그리고 spec PR 링크. 존댓말입니다.
+
+다음은 `/moa:plan APP-123` 이라고 제안하고 **멈춥니다.**
+
+PR 이 아직 안 머지됐으면 그 사실을 함께 알립니다 — plan 이 `origin/main` 을 먼저
+보기 때문에 어디서 읽을지가 달라집니다.
+
+## 하지 않는 것
+
+- 공유 docs 체크아웃에서 `checkout`·`stash`
+- `projects/` 밖 파일 고치기
+- 계약 스키마를 spec 에 베끼기 (가리킵니다)
+- 날짜·상태·담당·진행률 적기
+- 구현 코드 블록 적기

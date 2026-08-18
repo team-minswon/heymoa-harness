@@ -1,5 +1,5 @@
 {
-  "$comment": "계측 hook. 전부 async 라 세션을 안 막고, meter.sh 는 무슨 일이 있어도 exit 0 합니다. 토큰은 hook payload 에 오지 않아서 여기서는 귀속만 적고, 집계는 scripts/metrics.sh 가 transcript 에서 합니다.",
+  "$comment": "계측 hook. 전부 async 라 세션을 안 막습니다. meter.sh 는 귀속을 기록하고, 최상위 Stop 의 monitor.sh 가 transcript 집계와 상태를 갱신합니다. 둘 다 무슨 일이 있어도 exit 0 합니다.",
   "hooks": {
     "SessionStart": [
       {
@@ -33,6 +33,12 @@
             "command": "${CLAUDE_PLUGIN_ROOT}/scripts/meter.sh",
             "async": true,
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/monitor.sh",
+            "async": true,
+            "timeout": 300
           }
         ]
       }

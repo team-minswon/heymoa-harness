@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 지금 어느 레포에 서 있고, 그 레포가 무슨 규칙을 갖고, docs 레포가 어디인지 냅니다.
+# 현재 레포의 규칙과 docs 레포 경로를 출력합니다.
 #
 #   repo-context.sh              KEY=VALUE 줄로 전부
 #   repo-context.sh MOA_VERIFY   값 하나만
@@ -13,7 +13,7 @@
 #   3  레지스트리에 없는 레포입니다 (기본값을 만들지 않습니다)
 #   4  docs 레포를 못 찾았습니다
 #
-# **모르는 레포에 기본값을 주지 않습니다.** 조용한 기본값은 잘못된 라벨과
+# **모르는 레포에 기본값을 주지 않습니다.** 암묵적 기본값은 잘못된 라벨과
 # 브랜치를 만들고, 그건 Linear 에 흔적으로 남아 사람이 지워야 합니다.
 
 set -uo pipefail
@@ -94,8 +94,8 @@ fi
 
 # ── 이슈 힌트 ─────────────────────────────────────────────────────────────
 # feat/app-69/x 도 feature/app-172-x 도 같은 정규식에 걸립니다.
-# --show-current 는 커밋이 아직 없는 레포에서도 브랜치 이름을 냅니다
-# (rev-parse --abbrev-ref HEAD 는 그때 "HEAD" 를 냅니다). detached 면 빈 값입니다.
+# --show-current는 커밋이 아직 없는 레포에서도 브랜치 이름을 출력합니다.
+# (rev-parse --abbrev-ref HEAD는 그때 "HEAD"를 출력합니다). detached면 빈 값입니다.
 branch="$(git -C "$root" branch --show-current 2>/dev/null)"
 [ -n "$branch" ] || branch="$(git -C "$root" rev-parse --short HEAD 2>/dev/null)"
 issue_hint=""

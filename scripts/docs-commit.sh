@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# docs 레포에 문서를 내립니다. **공유 체크아웃을 절대 건드리지 않습니다.**
+# docs 레포에 문서 PR을 엽니다. **공유 체크아웃을 절대 건드리지 않습니다.**
 #
 #   docs-commit.sh --prepare --branch docs/app-123/agent-tools
 #   ...스킬이 Write 도구로 $MOA_DOCS_WT 아래에 파일을 씁니다...
@@ -58,7 +58,7 @@ prepare)
   git -C "$DOCS" fetch origin --quiet --prune || die 7 "fetch 에 실패했습니다."
 
   if [ -d "$WT" ]; then
-    # 남은 것을 조용히 재사용하면 지난 회차의 파일이 이번 PR 에 섞입니다
+    # 남은 worktree를 검증 없이 재사용하면 지난 회차의 파일이 이번 PR에 섞입니다
     dirty="$(git -C "$WT" status --porcelain 2>/dev/null)"
     [ -z "$dirty" ] || die 7 "워크트리에 지난 회차가 남아 있습니다: $WT
 $dirty

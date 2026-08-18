@@ -2,7 +2,7 @@
 # 이슈 하나에 시간과 토큰이 얼마나 들었는지 셉니다.
 #
 #   metrics.sh                    이슈별
-#   metrics.sh --issue APP-378    그 이슈를 레포·직군별로 갈라서
+#   metrics.sh --issue APP-378    해당 이슈를 레포·직군별로 나눠서
 #   metrics.sh --project PRO-8    그 프로젝트에 딸린 이슈를 합쳐서
 #   metrics.sh --rollup           프로젝트별
 #   metrics.sh --write            ~/.heymoa/metrics.tsv 에 씁니다
@@ -16,8 +16,8 @@
 #
 # 이슈는 `.gitBranch` 의 `app-<번호>` 로, 레포는 `.cwd` 로 가릅니다.
 #
-# 무엇을 답하려는 셈인가 — **설계를 두껍게 하면 구현이 싸지는가.** 그래서 이슈
-# 하나를 레포와 직군으로 갈라 봅니다. 총합만 보면 한쪽으로 옮긴 것을 아낀 것으로
+# 이 지표는 **설계를 구체화하면 구현 비용이 줄어드는가**를 확인합니다. 그래서 이슈
+# 하나를 레포와 직군으로 나눠 봅니다. 총합만 보면 한쪽으로 옮긴 시간을 절감한 것으로
 # 착각합니다.
 #
 # 초는 파일별 첫 줄과 마지막 줄의 차이를 더한 것입니다. 동시에 돈 세션이 있으면
@@ -51,7 +51,7 @@ done
 # cwd 는 워크트리라 임의 경로일 수 있어서, 레포 이름(과 옛 이름)으로 훑습니다.
 # 긴 것부터 봐야 heymoa-ai 가 heymoa-ai-something 보다 늦게 걸립니다.
 #
-# BSD awk 는 `-v` 로 여러 줄을 못 받습니다(개행에서 문자열이 끊겼다고 죽습니다).
+# BSD awk는 `-v`로 여러 줄을 받을 수 없습니다(개행에서 문자열 오류로 종료됩니다).
 # 그래서 목록은 전부 임시 파일로 넘깁니다.
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
@@ -65,7 +65,7 @@ jq -r '
 
 # ── 한 줄씩 뽑기 ─────────────────────────────────────────────────────────
 # jq -s 로 파일을 통째로 올리면 큰 transcript 에서 메모리가 터집니다. 줄 단위로
-# 뽑고 합계는 awk 가 냅니다.
+# 추출하고 합계는 awk가 출력합니다.
 #
 # **이슈는 줄이 아니라 파일 단위로 정합니다.** 줄마다 gitBranch 를 요구하면
 # 그 필드가 없는 줄(표본에서 200줄 중 55줄)의 토큰이 통째로 버려집니다.
@@ -139,7 +139,7 @@ END {
 }' "$tmpdir/rows.tsv" "$tmpdir/rows.tsv")"
 
 # ── 이슈 → PRO 지도 ──────────────────────────────────────────────────────
-# spec 이 사는 폴더가 PRO 번호를 알려줍니다. docs 목록을 한 번만 받아 만듭니다.
+# spec 저장 폴더에서 PRO 번호를 확인합니다. docs 목록을 한 번만 받아 만듭니다.
 _pro_map() {
   "$here/scripts/docs-read.sh" --ls projects/ 2>/dev/null \
     | sed -n 's|^projects/\(PRO-[0-9]*\)-[^/]*/spec/APP-\([0-9]*\)/.*|APP-\2\t\1|p' \
@@ -191,8 +191,10 @@ esac
 
 if [ $write -eq 1 ]; then
   mkdir -p "$store"
+  metrics_tmp="$(mktemp "$store/.metrics.tsv.XXXXXX")" || die 2 "임시 집계 파일을 못 만듭니다: $store"
   { printf '# 이슈별\n%s\n' "$H_SUM"; _by_issue
     printf '\n# 이슈 × 레포 × 직군\n%s\n' "$H_ISSUE"; printf '%s\n' "$agg" | sort -t- -k2 -n
-  } >"$store/metrics.tsv"
+  } >"$metrics_tmp"
+  mv "$metrics_tmp" "$store/metrics.tsv" || die 2 "집계 파일을 갱신하지 못했습니다: $store/metrics.tsv"
   printf '%s 에 썼습니다.\n' "$store/metrics.tsv" >&2
 fi
