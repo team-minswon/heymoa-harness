@@ -7,8 +7,8 @@
 호출 위치마다 달라질 수 있습니다.
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh              # 전부
-${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh MOA_VERIFY   # 하나만
+<플러그인 루트>/scripts/repo-context.sh              # 전부
+<플러그인 루트>/scripts/repo-context.sh MOA_VERIFY   # 하나만
 ```
 
 ## 레포 판정

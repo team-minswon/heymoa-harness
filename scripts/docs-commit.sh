@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # docs 레포에 문서 PR을 엽니다. **공유 체크아웃을 절대 건드리지 않습니다.**
 #
-#   docs-commit.sh --prepare --branch docs/app-123/agent-tools
+#   docs-commit.sh --prepare --branch docs/app-123/tool-approval
 #   ...스킬이 Write 도구로 $MOA_DOCS_WT 아래에 파일을 씁니다...
-#   docs-commit.sh --finish --branch docs/app-123/agent-tools \
+#   docs-commit.sh --checkpoint --branch docs/app-123/tool-approval \
+#                  --title "[APP-123] spec 초안"
+#   docs-commit.sh --finish --branch docs/app-123/tool-approval \
 #                  --title "[APP-123] 도구 승인 UX" [--body-file f] [--dry-run]
-#   docs-commit.sh --abort --branch docs/app-123/agent-tools
+#   docs-commit.sh --abort --branch docs/app-123/tool-approval
 #
 # 왜 worktree 인가 — docs 워킹트리는 남의 브랜치에 체크아웃돼 있을 수 있고,
 # 사람이 그 창에서 편집 중일 수 있습니다. "checkout 하지 마"라고 문장으로
@@ -36,7 +38,7 @@ BASE_REF="$(jq -r '.docs.defaultRef' "$registry")"
 mode="" branch="" title="" body_file="" dry=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --prepare|--finish|--abort) mode="${1#--}" ;;
+    --prepare|--checkpoint|--finish|--abort) mode="${1#--}" ;;
     --branch)    branch="${2:?}"; shift ;;
     --title)     title="${2:?}"; shift ;;
     --body-file) body_file="${2:?}"; shift ;;
@@ -45,12 +47,43 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ -n "$mode" ]   || die 2 "--prepare / --finish / --abort 중 하나가 필요합니다."
+[ -n "$mode" ]   || die 2 "--prepare / --checkpoint / --finish / --abort 중 하나가 필요합니다."
 [ -n "$branch" ] || die 2 "--branch 가 필요합니다."
 
 # 브랜치 이름을 그대로 디렉터리로 쓰면 슬래시가 중첩 폴더가 됩니다
 slug="${branch//\//-}"
 WT="$cache/$slug"
+
+stage_allowed() {
+  git -C "$WT" add -A || die 7 "add 에 실패했습니다."
+
+  # core.quotepath=false 가 없으면 한글 경로가 이스케이프되어 경계 안의 파일도
+  # 경계 밖으로 판정됩니다.
+  staged="$(git -C "$WT" -c core.quotepath=false diff --cached --name-only)"
+  [ -n "$staged" ] || die 7 "바뀐 것이 없습니다. 파일을 $WT 아래에 썼는지 보세요."
+
+  allowed="$(jq -r '.docs.writablePrefixes[]' "$registry")"
+  outside=""
+  while IFS= read -r f; do
+    ok=0
+    while IFS= read -r p; do
+      case "$f" in "$p"*) ok=1; break ;; esac
+    done <<<"$allowed"
+    [ $ok -eq 1 ] || outside+="  $f"$'\n'
+  done <<<"$staged"
+
+  if [ -n "$outside" ]; then
+    git -C "$WT" reset --quiet
+    die 6 "쓰기 경계를 벗어난 파일이 있습니다. 이 하네스는 docs 에서 다음만 씁니다:
+$(printf '  %s\n' "$allowed" | sed 's/^  $//')
+경계 밖:
+$outside
+정본을 고쳐야 하면 사람이 별도 PR 로 합니다."
+  fi
+
+  note "── 커밋할 파일 ──"
+  while IFS= read -r f; do note "  $f"; done <<<"$staged"
+}
 
 case "$mode" in
 
@@ -84,42 +117,21 @@ abort)
   note "지웠습니다: $WT"
   ;;
 
+checkpoint)
+  [ -d "$WT" ] || die 7 "워크트리가 없습니다. --prepare 를 먼저 하세요: $WT"
+  [ -n "$title" ] || die 2 "--title 이 필요합니다."
+  stage_allowed
+  git -C "$WT" commit --quiet -m "$title" || die 7 "checkpoint 커밋에 실패했습니다."
+  printf 'MOA_DOCS_WT=%s\n' "$WT"
+  printf 'MOA_DOCS_BRANCH=%s\n' "$branch"
+  printf 'MOA_DOCS_CHECKPOINT=%s\n' "$(git -C "$WT" rev-parse --short HEAD)"
+  ;;
+
 finish)
   [ -d "$WT" ] || die 7 "워크트리가 없습니다. --prepare 를 먼저 하세요: $WT"
   [ -n "$title" ] || die 2 "--title 이 필요합니다."
 
-  git -C "$WT" add -A || die 7 "add 에 실패했습니다."
-
-  # core.quotepath=false 가 없으면 한글 경로가 "projects/PRO-99-\354\213\234..."
-  # 처럼 따옴표에 싸여 나와서, 아래 경계 검사가 **경계 안의 파일을 밖으로 판정**합니다.
-  # 실제로 이 스크립트가 그렇게 틀렸습니다. docs-read.sh 와 같은 이유입니다.
-  staged="$(git -C "$WT" -c core.quotepath=false diff --cached --name-only)"
-  [ -n "$staged" ] || die 7 "바뀐 것이 없습니다. 파일을 $WT 아래에 썼는지 보세요."
-
-  # ── 쓰기 경계 ──────────────────────────────────────────────────────────
-  # 이 하네스는 docs 레포에서 projects/ 만 씁니다. product·architecture·
-  # contracts·adr 는 정본이고 사람이 고칩니다. 문장이 아니라 여기서 막습니다.
-  allowed="$(jq -r '.docs.writablePrefixes[]' "$registry")"
-  outside=""
-  while IFS= read -r f; do
-    ok=0
-    while IFS= read -r p; do
-      case "$f" in "$p"*) ok=1; break ;; esac
-    done <<<"$allowed"
-    [ $ok -eq 1 ] || outside+="  $f"$'\n'
-  done <<<"$staged"
-
-  if [ -n "$outside" ]; then
-    git -C "$WT" reset --quiet
-    die 6 "쓰기 경계를 벗어난 파일이 있습니다. 이 하네스는 docs 에서 다음만 씁니다:
-$(printf '  %s\n' "$allowed" | sed 's/^  $//')
-경계 밖:
-$outside
-정본을 고쳐야 하면 사람이 별도 PR 로 합니다."
-  fi
-
-  note "── 커밋할 파일 ──"
-  while IFS= read -r f; do note "  $f"; done <<<"$staged"
+  stage_allowed
 
   if [ $dry -eq 1 ]; then
     note "--dry-run 이라 여기서 멈춥니다. 워크트리는 그대로 둡니다: $WT"

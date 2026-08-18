@@ -10,7 +10,7 @@ docs 레포는 `scripts/docs-read.sh`로만 읽습니다. Read 도구로 `../doc
 1. 현재 레포와 docs 위치를 확인합니다.
 
    ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh
+   <플러그인 루트>/scripts/repo-context.sh
    ```
 
    `exit 3`은 현재 레포가 레지스트리에 없다는 뜻이고, `exit 4`는 docs 레포를 찾지
@@ -19,13 +19,14 @@ docs 레포는 `scripts/docs-read.sh`로만 읽습니다. Read 도구로 `../doc
 2. 목적에 맞는 명령 하나로 읽습니다.
 
    ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha [경로]
-   ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --ls [경로/]
-   ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --cat <파일>
-   ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --project PRO-15
-   ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --prd PRO-15
-   ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --spec APP-123
-   ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --spec-path APP-123
+   <플러그인 루트>/scripts/docs-read.sh --sha [경로]
+   <플러그인 루트>/scripts/docs-read.sh --ls [경로/]
+   <플러그인 루트>/scripts/docs-read.sh --cat <파일>
+   <플러그인 루트>/scripts/docs-read.sh --project PRO-15
+   <플러그인 루트>/scripts/docs-read.sh --prd PRO-15
+   <플러그인 루트>/scripts/docs-read.sh --spec APP-123
+   <플러그인 루트>/scripts/docs-read.sh --spec-path APP-123
+   <플러그인 루트>/scripts/docs-read.sh --ref docs/pro-31/<slug> --prd PRO-31
    ```
 
 3. stderr에 출력된 `docs <ref> @ <SHA>`를 확인합니다. spec과 plan처럼 나중에 원문과
@@ -36,6 +37,9 @@ docs 레포는 `scripts/docs-read.sh`로만 읽습니다. Read 도구로 `../doc
 
 5. 여러 문서를 읽을 때도 각 요청을 이 스크립트로 처리합니다. 공유 docs 체크아웃의
    브랜치와 워킹트리 파일은 읽지 않습니다.
+
+`--ref`는 이 플러그인이 `docs-commit.sh --checkpoint`로 만든 브랜치를 다음 세션에서 이어
+읽을 때만 사용합니다. ref는 세션 인계에 기록된 값을 그대로 쓰며 추측하지 않습니다.
 
 ## 공유 worktree를 읽지 않는 이유
 

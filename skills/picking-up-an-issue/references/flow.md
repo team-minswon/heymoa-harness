@@ -3,6 +3,10 @@
 **읽기만 합니다.** 이슈 상태를 바꾸지도, 브랜치를 파지도, 문서를 쓰지도 않습니다.
 이 스킬의 산출물은 **브리핑 하나**입니다.
 
+이슈 번호를 확인한 뒤 세션을 기록합니다.
+
+`transitioning-workflow-state` 스킬로 `picking-up-an-issue`, `APP-123`을 전환합니다.
+
 ## 저장·양식·동기화
 
 - **저장**: 브리핑은 저장하지 않고 대화로만 전달합니다. 이슈 정본은 Linear, PRD와 spec
@@ -15,7 +19,7 @@
 ## 현재 레포를 확인합니다
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh
+<플러그인 루트>/scripts/repo-context.sh
 ```
 
 `MOA_REPO`·`MOA_LINEAR_LABEL`·`MOA_ISSUE_HINT`·`MOA_NOTE` 를 씁니다.
@@ -45,11 +49,11 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh
 | docs | 이 이슈의 `spec.md` (있으면) |
 | 현재 레포 | `docs/issues/APP-nnn-*/plan.md` (있으면) |
 
-docs 는 `docs-read.sh` 로만 읽습니다 (`rules/reading-docs.md`).
+docs 는 `docs-read.sh` 로만 읽습니다 (`<플러그인 루트>/rules/reading-docs.md`).
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --spec APP-123     # 없으면 exit 5
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --prd PRO-15
+<플러그인 루트>/scripts/docs-read.sh --spec APP-123     # 없으면 exit 5
+<플러그인 루트>/scripts/docs-read.sh --prd PRO-15
 ```
 
 **댓글을 반드시 읽습니다.** 착수 댓글에 이미 진단이 적혀 있는 경우가 있고, 그걸
@@ -79,7 +83,7 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --prd PRO-15
 **이 레포에서 조심할 것**
 - <MOA_NOTE>
 
-**다음** — spec 이 없습니다. `/moa:spec APP-123` 입니다.
+**다음** — spec 결정이 필요합니다. `/moa:decide spec APP-123` 입니다.
 ```
 
 ## 다음을 정하는 판정
@@ -87,13 +91,17 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --prd PRO-15
 | 상태 | 다음 |
 |---|---|
 | 자식이 있거나 한 이슈가 두 레포에 걸침 | `/moa:split APP-nnn` |
-| spec 이 없음 | `/moa:spec APP-nnn` |
+| spec 이 없음 | `/moa:decide spec APP-nnn` |
 | spec 은 있고 plan 이 없음 | `/moa:plan APP-nnn` |
 | 셋 다 있음 | 구현입니다. **이 하네스의 범위 밖**이라 상태만 보고하고 멈춥니다 |
 | 상태가 `Backlog` | 블로커를 짚어주고 멈춥니다. 착수는 `Todo` 부터입니다 |
 
 **제안만 하고 멈춥니다.** 다음 스킬을 이어서 부르지 않습니다 — 단계마다 사람의 판단이
 필요합니다. 단계를 자동으로 연속 실행하면 사용자가 중간 결과를 검토할 수 없습니다.
+
+판정한 다음 명령을 안내합니다. 분할이 필요하면 `/moa:split APP-123`, spec이 없으면
+`/moa:decide spec APP-123`, spec은 있고 plan이 없으면 `/moa:plan APP-123`입니다.
+구현 단계면 구현 레포 하네스로 넘어가야 한다고 알립니다.
 
 ## 하지 않는 것
 

@@ -1,7 +1,7 @@
 ---
 description: 설계 결정을 확인하고 docs 레포에 spec PR을 엽니다
 argument-hint: "[APP-번호]"
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*), mcp__plugin_linear_linear__*
 ---
 
 ## 지금 여기
@@ -11,6 +11,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
 ## docs 는 언제 것인가
 
 - docs 시점: !`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha`
+- workflow 상태: !`${CLAUDE_PLUGIN_ROOT}/scripts/transition.sh status`
 
 ## 할 일
 

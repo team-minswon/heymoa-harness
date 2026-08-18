@@ -1,5 +1,5 @@
 ---
-description: 제품 요구사항을 확인해 PRD를 작성하고 docs 레포에 PR을 엽니다
+description: 확인된 제품 결정을 PRD로 쓰고 전용 docs 브랜치에 checkpoint를 남깁니다
 argument-hint: "[주제 | PRO-번호]"
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
 ---
@@ -11,6 +11,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
 ## docs 는 언제 것인가
 
 - docs 시점: !`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha`
+- workflow 상태: !`${CLAUDE_PLUGIN_ROOT}/scripts/transition.sh status`
 
 ## 번호는 어디까지 갔나
 
@@ -18,7 +19,8 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*)
 
 ## 할 일
 
-`moa:writing-a-prd` 스킬로 아래를 프로젝트로 만든다.
+`moa:writing-a-prd` 스킬로 아래 프로젝트의 PRD를 쓴다. 결정 확인 인계가 없으면 PRD를
+쓰지 말고 `moa:clarifying-decisions`로 결정부터 확인한다.
 
 대상: $1
 

@@ -14,7 +14,9 @@ bad()  { printf '  ❌ %s\n' "$1"; fail=1; }
 head_() { printf '\n%s\n' "$1"; }
 
 head_ "JSON 문법"
-for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json registry/repos.json; do
+for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json \
+  .codex-plugin/plugin.json .agents/plugins/marketplace.json \
+  hooks/claude-hooks.json hooks/codex-hooks.json registry/repos.json; do
   jq -e . "$here/$f" >/dev/null 2>&1 && ok "$f" || bad "$f 가 깨졌습니다"
 done
 
@@ -47,8 +49,12 @@ done
 [ ! -d "$here/templates" ] && ok "최상위 templates 없음" || bad "templates/ 가 아직 남아 있습니다"
 for f in \
   writing-a-prd/references/prd.md \
-  writing-a-prd/references/architecture.md \
-  writing-a-prd/references/contract.md \
+  writing-project-docs/references/index.md \
+  writing-project-docs/references/architecture.md \
+  writing-project-docs/references/contract.md \
+  writing-project-docs/references/erd.md \
+  drafting-project-issues/references/issue.md \
+  drafting-project-issues/references/issue-map.md \
   opening-a-project/references/project.md \
   writing-an-issue/references/issue.md \
   writing-a-spec/references/spec.md \
@@ -63,12 +69,36 @@ if grep -R -n -E "$style_pattern" \
 else
   ok "문서 표현 규칙"
 fi
-jq -e '.hooks.Stop[0].hooks | any(.command | endswith("/monitor.sh"))' \
-  "$here/hooks/hooks.json" >/dev/null 2>&1 \
-  && ok "monitor.sh 는 Stop hook" || bad "monitor.sh 가 Stop hook 에 없습니다"
-jq -e '.hooks.SessionStart[0].hooks | all(.command | endswith("/monitor.sh") | not)' \
-  "$here/hooks/hooks.json" >/dev/null 2>&1 \
-  && ok "SessionStart 는 전체 집계를 안 함" || bad "SessionStart 에 monitor.sh 가 걸렸습니다"
+if grep -R -n '\${CLAUDE_PLUGIN_ROOT}' "$here/skills" "$here/rules" >/dev/null 2>&1; then
+  bad "공용 skill·rule에 Claude 전용 경로가 남았습니다"
+else
+  ok "공용 skill·rule은 런타임 중립 경로를 사용"
+fi
+jq -e '.hooks.SessionEnd[0].hooks | any(.command | endswith("/transition.sh hook-end claude"))' \
+  "$here/hooks/claude-hooks.json" >/dev/null 2>&1 \
+  && ok "Claude SessionEnd가 상태를 저장" || bad "Claude SessionEnd hook이 없습니다"
+jq -e '.hooks.SessionStart[0].hooks | any(.command | endswith("/transition.sh hook-start claude"))' \
+  "$here/hooks/claude-hooks.json" >/dev/null 2>&1 \
+  && ok "Claude SessionStart가 세션을 연결" || bad "Claude SessionStart hook이 없습니다"
+jq -e '
+  (.hooks.SessionStart[0].hooks | length == 1 and any(.command | endswith("hook-start codex"))) and
+  (.hooks.SessionEnd[0].hooks | length == 1 and any(.command | endswith("hook-end codex"))) and
+  ((.hooks | keys | sort) == ["SessionEnd","SessionStart"])
+' "$here/hooks/codex-hooks.json" >/dev/null 2>&1 \
+  && ok "Codex hook은 세션 시작·종료만 사용" || bad "Codex hook 구성이 과하거나 어긋납니다"
+jq -e '(.hooks | keys | sort) == ["SessionEnd","SessionStart"]' \
+  "$here/hooks/claude-hooks.json" >/dev/null 2>&1 \
+  && ok "Claude hook은 세션 시작·종료만 사용" || bad "Claude hook 구성이 과합니다"
+jq -e '.hooks == "./hooks/claude-hooks.json"' "$here/.claude-plugin/plugin.json" >/dev/null 2>&1 \
+  && ok "Claude manifest는 Claude hook을 사용" || bad "Claude hook 경로가 어긋납니다"
+jq -e '.hooks == "./hooks/codex-hooks.json"' "$here/.codex-plugin/plugin.json" >/dev/null 2>&1 \
+  && ok "Codex manifest는 Codex hook을 명시" || bad "Codex hook 경로가 어긋납니다"
+# Claude 는 plugin.json 의 hooks 필드와 별개로 hooks/hooks.json 을 자동으로 더 읽는다.
+# 그 파일에 Codex hook 을 두면 Claude 세션 종료마다 ${PLUGIN_ROOT} 가 빈 값으로 전개되어 실패했다.
+[ ! -e "$here/hooks/hooks.json" ] \
+  && ok "기본 탐색 경로 hooks/hooks.json 없음" || bad "hooks/hooks.json 이 있으면 Claude 가 Codex hook 까지 실행합니다"
+grep -q 'mcp__plugin_linear_linear__\*' "$here/commands/project.md" \
+  && ok "Linear 발행 명령은 Linear MCP를 허용" || bad "project 명령에 Linear MCP 권한이 없습니다"
 
 head_ "레포 판정"
 for r in docs heymoa-server heymoa-web heymoa-ai heymoa-infra heymoa-ontology heymoa-harness; do
@@ -124,6 +154,12 @@ _rc() { "$S/docs-read.sh" "$@" >/dev/null 2>&1; printf '%s' "$?"; }
 [ "$(_rc --prd PRO-999)"     = 5 ] && ok "없는 PRD → 5"  || bad "없는 PRD 가 5가 아닙니다"
 [ "$(_rc --cat no/such.md)"  = 5 ] && ok "없는 파일 → 5" || bad "없는 파일이 5가 아닙니다"
 [ "$(_rc --spec APP-120)"    = 0 ] && ok "있는 spec → 0" || bad "있는 spec 이 0이 아닙니다"
+sp="$($S/docs-read.sh --spec-path APP-110 2>/dev/null)"
+case "$sp" in */APP-110/spec.md) ok "보조 문서보다 spec.md를 정본으로 선택" ;;
+  *) bad "APP-110 spec 정본을 잘못 골랐습니다: $sp" ;;
+esac
+[ "$(_rc --ref origin/main --spec APP-120)" = 0 ] \
+  && ok "명시한 ref에서 spec을 읽음" || bad "--ref 읽기가 실패했습니다"
 
 head_ "경로별 ref 가 갈린다"
 r1="$("$S/docs-read.sh" --sha 2>&1 >/dev/null | head -1)"
@@ -132,43 +168,86 @@ r2="$("$S/docs-read.sh" --sha architecture/ 2>&1 >/dev/null | head -1)"
   || printf '  ·  둘이 같습니다 — refs 가 비었거나 머지된 뒤라면 정상입니다\n'
 
 head_ "계측"
-# hook 은 무슨 일이 있어도 exit 0 해야 합니다. 기록이 세션을 막으면 안 됩니다.
 mt="$(mktemp -d)"
-printf '{"hook_event_name":"Stop","session_id":"s","transcript_path":"/tmp/t.jsonl","cwd":"/x"}' \
-  | MOA_METRICS_DIR="$mt" "$S/meter.sh"; rc=$?
-[ $rc -eq 0 ] && ok "meter.sh 가 exit 0" || bad "meter.sh 가 exit $rc"
-[ -s "$mt/runs/"*/agents.tsv ] 2>/dev/null && ok "귀속을 적었다" || bad "agents.tsv 가 비었습니다"
-printf 'not json at all' | MOA_METRICS_DIR="$mt" "$S/meter.sh"; rc=$?
-[ $rc -eq 0 ] && ok "깨진 입력에도 exit 0" || bad "깨진 입력에 exit $rc"
-
-mkdir -p "$mt/projects/sample"
+claude_transcript="$mt/claude.jsonl"
+: >"$claude_transcript"
+base_ctx="$(jq -nc --arg path "$claude_transcript" \
+  '{hook_event_name:"SessionStart",session_id:"claude",transcript_path:$path}' | \
+  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-start claude)"
+printf '%s' "$base_ctx" | jq -e '
+  .hookSpecificOutput.additionalContext |
+  contains("transitioning-workflow-state") and contains("다음 단계") and contains("AGENTS.md") and
+  contains("플러그인 루트:") and contains("<플러그인 루트>")
+' >/dev/null 2>&1 \
+  && ok "SessionStart가 상태 정의 기준을 주입" || bad "상태 정의 기준이 문맥에 없습니다"
+context_root="$(printf '%s' "$base_ctx" | jq -r '.hookSpecificOutput.additionalContext' |
+  sed -n 's/^플러그인 루트: \([^ ]*\)\. .*/\1/p')"
+[ "$context_root" = "$here" ] && [ -x "$context_root/scripts/docs-read.sh" ] \
+  && ok "주입된 플러그인 루트에서 공용 스크립트를 찾음" \
+  || bad "주입된 플러그인 루트가 실행 경로로 이어지지 않습니다"
+MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude \
+  "$S/transition.sh" start --state writing-a-prd --scope PRO-TEST >/dev/null
 printf '%s\n' \
-  '{"gitBranch":"feat/app-123/sample","cwd":"/work/heymoa-server","timestamp":"2026-08-18T00:00:00Z","message":{"usage":{"input_tokens":10,"output_tokens":2}}}' \
-  '{"timestamp":"2026-08-18T00:00:01Z","message":{"usage":{"input_tokens":5,"output_tokens":1}}}' \
-  >"$mt/projects/sample/session.jsonl"
-printf '{"hook_event_name":"Stop"}' \
-  | CLAUDE_PROJECTS_DIR="$mt/projects" MOA_METRICS_DIR="$mt" "$S/monitor.sh"; rc=$?
-[ $rc -eq 0 ] && ok "monitor.sh 가 exit 0" || bad "monitor.sh 가 exit $rc"
-[ -s "$mt/metrics.tsv" ] && ok "자동 집계를 썼다" || bad "metrics.tsv 가 비었습니다"
-grep -q $'status\tok' "$mt/monitor.status" 2>/dev/null \
-  && ok "모니터 상태가 ok" || bad "모니터 상태가 ok 가 아닙니다"
-MOA_METRICS_DIR="$mt" "$S/monitor.sh" --status >/dev/null 2>&1 \
-  && ok "모니터 상태를 조회한다" || bad "monitor.sh --status 가 실패했습니다"
-rm -rf "$mt"
+  '{"message":{"usage":{"input_tokens":10,"output_tokens":2,"cache_read_input_tokens":3}}}' \
+  '{"message":{"usage":{"input_tokens":5,"output_tokens":1,"cache_creation_input_tokens":4}}}' \
+  >>"$claude_transcript"
+MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude \
+  "$S/transition.sh" start --state writing-project-docs --scope PRO-TEST >/dev/null
+printf '%s\n' \
+  '{"message":{"usage":{"input_tokens":2,"output_tokens":1}}}' \
+  >>"$claude_transcript"
+jq -nc --arg path "$claude_transcript" \
+  '{hook_event_name:"SessionEnd",session_id:"claude",transcript_path:$path}' | \
+  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-end claude
+awk -F'\t' '$1=="claude" && $3=="writing-a-prd" && $4=="PRO-TEST" &&
+  $8==15 && $9==3 && $10==3 && $11==4 {ok=1} END {exit !ok}' \
+  "$mt/workflow/measurements.tsv" \
+  && ok "다음 상태 전환이 이전 Claude 구간을 저장" || bad "Claude 상태 전환이 어긋납니다"
+awk -F'\t' '$1=="claude" && $3=="writing-project-docs" && $4=="PRO-TEST" &&
+  $8==2 && $9==1 && $10==0 && $11==0 {ok=1} END {exit !ok}' \
+  "$mt/workflow/measurements.tsv" \
+  && ok "Claude 세션 종료가 마지막 구간을 저장" || bad "Claude 마지막 구간이 어긋납니다"
 
-# 이슈를 **줄**이 아니라 **파일** 단위로 붙여야 합니다. 줄마다 gitBranch 를
-# 요구했다가 기존 계측의 1/4 이 나온 적이 있습니다.
-if [ -r "$HOME/Projects/HeyMoa/heymoa-ai/harness/metrics.tsv" ]; then
-  want="$(awk -F'\t' '$1=="APP-69" { print $2, $4, $5, $6, $7, $8 }' \
-          "$HOME/Projects/HeyMoa/heymoa-ai/harness/metrics.tsv" | head -1)"
-  got="$("$S/metrics.sh" 2>/dev/null | awk '$1=="APP-69" { print $2, $3, $4, $5, $6, $7 }')"
-  if [ -n "$want" ]; then
-    [ "$want" = "$got" ] && ok "APP-69 이 기존 계측과 일치" \
-      || bad "APP-69 이 어긋납니다
-      기대: $want
-      실제: $got"
-  fi
-fi
+codex_transcript="$mt/codex.jsonl"
+printf '%s\n' \
+  '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"cached_input_tokens":3,"cache_write_input_tokens":0,"output_tokens":2}}}}' \
+  >"$codex_transcript"
+jq -nc --arg path "$codex_transcript" \
+  '{hook_event_name:"SessionStart",session_id:"codex",transcript_path:$path}' | \
+  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-start codex >/dev/null
+MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
+  "$S/transition.sh" start --state implementation --scope APP-TEST >/dev/null
+printf '%s\n' \
+  '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":25,"cached_input_tokens":8,"cache_write_input_tokens":1,"output_tokens":7}}}}' \
+  >>"$codex_transcript"
+jq -nc --arg path "$codex_transcript" \
+  '{hook_event_name:"SessionEnd",session_id:"codex",transcript_path:$path}' | \
+  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-end codex
+awk -F'\t' '$1=="codex" && $3=="implementation" && $4=="APP-TEST" &&
+  $8==15 && $9==5 && $10==5 && $11==1 {ok=1} END {exit !ok}' \
+  "$mt/workflow/measurements.tsv" \
+  && ok "Codex 상태 계측 한 행 저장" || bad "Codex 상태 계측이 어긋납니다"
+MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
+  "$S/transition.sh" metrics | grep -q implementation \
+  && ok "저장된 상태 계측 조회" || bad "상태 계측 조회가 실패했습니다"
+
+# 옛 스키마 active.json 이 남아 있으면 close_active 가 "null: unbound variable" 로 죽어
+# SessionStart hook 전체가 실패했다.
+head_ "옛 스키마 상태 파일"
+mkdir -p "$mt/workflow/legacy"
+printf '%s\n' '{"version":1,"status":"working","skill":"writing-a-prd","scope":"PRO-1","startedAt":"2026-08-18T10:33:09Z"}' \
+  >"$mt/workflow/legacy/active.json"
+legacy_ctx="$(jq -nc '{hook_event_name:"SessionStart",session_id:"legacy",transcript_path:"-"}' | \
+  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=legacy "$S/transition.sh" hook-start claude 2>/dev/null)"
+printf '%s' "$legacy_ctx" | jq -e '.hookSpecificOutput.hookEventName == "SessionStart"' >/dev/null 2>&1 \
+  && ok "옛 상태 파일이 있어도 SessionStart 가 성공" || bad "옛 상태 파일에서 SessionStart 가 죽습니다"
+jq -e '.status == "closed" and .closedReason == "legacy-schema"' \
+  "$mt/workflow/legacy/active.json" >/dev/null 2>&1 \
+  && ok "옛 상태 파일을 계측 없이 닫음" || bad "옛 상태 파일을 닫지 못했습니다"
+awk -F'\t' '$2=="legacy" {found=1} END {exit found}' "$mt/workflow/measurements.tsv" \
+  && ok "옛 상태 파일이 계측을 오염시키지 않음" || bad "옛 상태 파일이 계측에 섞였습니다"
+
+rm -rf "$mt"
 
 printf '\n'
 [ $fail -eq 0 ] && { printf '전부 통과했습니다.\n'; exit 0; }

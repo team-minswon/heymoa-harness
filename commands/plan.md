@@ -1,7 +1,7 @@
 ---
 description: spec을 검토하고 이 레포의 구현 계획을 씁니다
 argument-hint: "[APP-번호]"
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), mcp__plugin_linear_linear__*
 ---
 
 ## 지금 여기
@@ -11,6 +11,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*)
 ## docs 는 언제 것인가
 
 - docs 시점: !`${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha`
+- workflow 상태: !`${CLAUDE_PLUGIN_ROOT}/scripts/transition.sh status`
 
 ## 할 일
 

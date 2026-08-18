@@ -1,5 +1,7 @@
 # 이슈 분할 흐름
 
+`transitioning-workflow-state` 스킬로 `decomposing-issues`, `APP-123`을 전환합니다.
+
 **먼저 안 쪼개는 쪽을 봅니다.** 할 일을 두 절로 가르는 것이 이슈를 둘로 가르는 것보다
 거의 항상 낫습니다. 이슈가 늘면 읽는 사람이 전체를 못 봅니다.
 
@@ -86,7 +88,7 @@ save_issue(id="APP-125", blockedBy=["APP-124"])
 ## 브랜치 계층
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh MOA_BRANCH_HIERARCHY
+<플러그인 루트>/scripts/repo-context.sh MOA_BRANCH_HIERARCHY
 ```
 
 | | 자식의 base |
@@ -113,7 +115,8 @@ flowchart LR
 
 ## 끝나면
 
-만든 이슈 목록과 순서를 보여주고, 첫 자식으로 `/moa:spec APP-124` 를 제안하고 **멈춥니다.**
+만든 이슈 목록과 순서를 보여줍니다. 첫 자식이 `Todo`이고 선행 블로커가 없으면
+`/moa:decide spec APP-124`를 안내합니다.
 
 ## 하지 않는 것
 

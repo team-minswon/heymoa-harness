@@ -1,117 +1,86 @@
 # PRD 작성 흐름
 
-이 단계에서는 아직 Linear 프로젝트나 이슈를 만들지 않습니다.
-
-```
-product 기능 명세 → 의사결정 확인 → PRD → docs PR → 팀 리뷰 → 합의 → 프로젝트·이슈
+```mermaid
+flowchart LR
+    DECIDE["결정 확인"] --> PRD["PRD checkpoint"] --> DOCS["선택 문서"]
+    DOCS --> DRAFTS["이슈 초안"] --> REVIEW["docs PR 검토"]
+    REVIEW -->|"main 병합 + 발행 승인"| LINEAR["Linear 발행"]
 ```
 
 ## 저장·양식·동기화
 
-- **저장**: docs 레포의 `projects/PRO-<번호>-<한글-케밥>/prd.md` 입니다. 공유
-  체크아웃이 아니라 `docs-commit.sh`가 만든 worktree에 쓰고 PR로 합칩니다.
-- **양식**: `${CLAUDE_PLUGIN_ROOT}/skills/writing-a-prd/references/prd.md`를 그대로
-  씁니다. 구조나 계약이 바뀔 때만 같은 폴더의 `architecture.md`와 `contract.md`를
-  추가합니다.
-- **동기화**: 제품 근거는 매번 `docs-read.sh`로 현재 ref에서 다시 읽습니다. PRD가
-  `origin/main`에 머지된 뒤에만 `opening-a-project`가 Linear 프로젝트와 이슈를 만들고,
-  그 스킬이 발급된 APP 번호만 PRD의 `## 이슈`에 다시 적습니다. Linear의 상태·날짜·
-  진행률은 PRD로 복사하지 않습니다.
+- **저장**: docs 레포의 `projects/PRO-N-<한글-케밥>/prd.md`입니다.
+- **양식**: 이 스킬의 `references/prd.md`를 사용합니다. 현재 docs 규약과 차이가 있는지
+  `docs-read.sh --cat projects/prd-template.md`로 확인하되, 낡은 표현과 운영 설명은 복사하지
+  않습니다.
+- **동기화**: 전용 `docs/pro-N/<slug>` 브랜치에서 checkpoint만 남깁니다. 프로젝트 문서와
+  이슈 초안이 붙은 뒤 다음 스킬이 하나의 검토 PR을 엽니다.
 
-## 1. 근거를 모읍니다
-
-`docs/product/` 가 제품 의도의 정본입니다. **읽는 순서가 정해져 있습니다** —
-`foundation.md` → `market/` → `definition/` → `roadmap/`. `ledger/decisions.md` 는
-순서 밖에서 전방위로 참조됩니다.
+## 1. 근거와 결정 인계를 확인합니다
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --ls product/
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh product/definition/…
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha
+<플러그인 루트>/scripts/docs-read.sh --sha
+<플러그인 루트>/scripts/docs-read.sh --cat projects/prd-template.md
 ```
 
-**docs 의 규칙을 그대로 지킵니다.**
+근거를 읽기 전에 `transitioning-workflow-state` 스킬로 `writing-a-prd`, `PRO-31`을
+전환합니다.
 
-- 결정은 `product/ledger/decisions.md` 한 곳입니다. 다른 문서는 **결정 이름으로
-  링크**하고 번호를 본문에 노출하지 않습니다
-- **출처 없는 수치를 쓰지 않습니다.** 확인 못 한 것은 "미확인"입니다
-- 코드·이슈가 있다는 것은 제품 판단의 근거가 아닙니다
+`docs/product/`는 `foundation.md` → `market/` → `definition/` → `roadmap/` 순서로 읽고,
+`ledger/decisions.md`는 필요한 결정을 찾을 때 함께 봅니다.
 
-## 2. 번호를 정합니다
+이전 세션의 결정 요약, 제외 범위, 성공 기준, 영향받는 제품·레포, 열린 질문을 확인합니다.
+인계가 없거나 사용자가 요약을 확인하지 않았다면 `clarifying-decisions`를 먼저 수행하고 현재
+세션을 끝냅니다.
 
-**번호 정본은 폴더명입니다.** 마지막 번호 다음을 씁니다. 재사용하지 않습니다.
+## 2. 번호와 이름을 정합니다
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --ls projects/ \
+<플러그인 루트>/scripts/docs-read.sh --ls projects/ \
   | sed -n 's|^projects/PRO-\([0-9]*\)-.*|\1|p' | sort -n | tail -1
 ```
 
-폴더 이름은 `PRO-<번호>-<한글-케밥>` 입니다. 이름은 사람과 함께 정합니다.
+새 프로젝트는 마지막 번호 다음을 쓰며 재사용하지 않습니다. 기존 PRO 번호가 입력되면 새
+폴더를 만들지 않고 정확한 경로를 `docs-read.sh --project`로 찾습니다.
 
-## 3. 의사결정을 확인합니다
-
-`clarifying-decisions` skill을 씁니다. PRD에서 확인할 내용은 다음과 같습니다.
-
-- 지금 무엇이 불편한가 — **사실인가 짐작인가.** 숫자면 언제 어떻게 쟀나
-- 이번에 **안 할 것**은 무엇인가. 제외 범위가 없으면 spec의 범위를 정할 수 없습니다
-- 무엇이 관측되면 끝인가
-- 어느 레포가 영향을 받는가. 계약이 바뀌는가
-- 구조를 바꾸나 — 바꾸면 `architecture.md` 가 필요합니다
-
-**사용자가 범위와 결정 요약을 확인하기 전에는 쓰지 않습니다.**
-
-## 4. worktree를 준비합니다
+## 3. PRD를 씁니다
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-commit.sh --prepare --branch docs/pro-31/meeting-viewer
+<플러그인 루트>/scripts/docs-commit.sh --prepare \
+  --branch docs/pro-31/<영문-slug>
 ```
 
-## 5. 씁니다
+PRD에는 제품 문제, 사용자 결과, 현재와 목표, 범위, 제외 범위, 성공 기준, 영향과 열린 결정을
+적습니다. 구조·계약·ERD·운영 상세는 본문에 다 넣지 않고 필요한 프로젝트 문서를 선택합니다.
 
-**Write 도구로** `$MOA_DOCS_WT/projects/PRO-31-<한글-케밥>/` 아래에 씁니다.
+Mermaid는 사용자 흐름이나 프로젝트 경계를 글보다 명확하게 보여줄 때 사용합니다. 실제 이름을
+쓰고 정상 경로뿐 아니라 중요한 실패·복구 경로도 표시합니다.
 
-| 파일 | 언제 |
-|---|---|
-| `prd.md` | 항상. 양식은 같은 폴더의 `prd.md` |
-| `architecture.md` | 구조가 바뀔 때만. 양식은 같은 폴더의 `architecture.md` |
-| `contract.md` | 계약이 바뀔 때만. 양식은 같은 폴더의 `contract.md` |
+한국어 문장을 마지막에 다시 읽습니다. 번역투, 불필요한 명사 나열, 모호한 역할 표현을 고치되
+식별자·경로·계약 이름은 바꾸지 않습니다.
 
-**두 보조 문서는 제안입니다.** 정본은 `docs/architecture/`와 `docs/contracts/`이고
-이 하네스는 거기 쓰지 않습니다. 두 문서 끝의 `## 정본에 반영할 것` 체크박스가
-합의 뒤 사람이 할 일을 남깁니다.
+## 4. 다음 문서를 선택합니다
 
-**전체 구조를 옮겨 적지 마세요.** 바꾸는 부분만 쓰고 나머지는 정본을 가리킵니다.
-사본은 반드시 어긋납니다.
+`writing-project-docs/references/catalog.md`의 질문에 따라 필요한 문서와 이유를 PRD의
+`## 관련 문서`에 적습니다. 아직 파일을 만들지는 않습니다.
 
-`## 하는 것`의 각 줄이 이슈 하나가 됩니다. 줄 하나가 여러 레포와 관련되면
-**레포별로 나눕니다** — 라벨이 레포와 1:1이므로 나누지 않으면 라벨이 부정확해집니다.
+작성한 PRD와 문서 선택표를 사용자에게 보여주고 범위·제외 범위·성공 기준·영향을 확인받습니다.
+수정 요청이 있으면 반영한 뒤 다시 보여줍니다. 확인 전에는 checkpoint를 남기지 않습니다.
 
-문체는 **평어**입니다.
-
-## 6. PR을 엽니다
+## 5. checkpoint를 남기고 인계합니다
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-commit.sh --finish \
-  --branch docs/pro-31/meeting-viewer \
-  --title "PRO-31 회의 실시간 뷰어" --body-file <본문 파일>
+<플러그인 루트>/scripts/docs-commit.sh --checkpoint \
+  --branch docs/pro-31/<영문-slug> \
+  --title "PRO-31 <프로젝트 이름> PRD"
 ```
 
-PR 본문은 리뷰어가 확인할 내용으로 씁니다 — 변경 요약 한 줄, 영향받는 레포,
-계약이 바뀌면 그 사실, 그리고 **아직 안 정한 것**. 존댓말입니다.
-
-`exit 6` 이면 `projects/` 밖을 건드린 것입니다. 정본 갱신은 사람이 별도 PR 로 합니다.
-
-## 7. 멈춥니다
-
-**여기서 하네스가 할 일은 끝입니다.** 다음은 사람의 리뷰이고, 하네스가 대신
-머지하지 않습니다.
-
-머지된 뒤 `/moa:project PRO-31` 로 Linear 프로젝트와 이슈를 만든다고 알리고 멈춥니다.
+`/moa:project-docs PRO-31`을 안내하고, 현재 세션에서 프로젝트 문서나 이슈 초안을 이어
+쓰지 않습니다.
 
 ## 하지 않는 것
 
-- `product/`·`architecture/`·`contracts/`·`adr/` 고치기 (읽기만 합니다)
-- PR 을 스스로 머지하기
-- Linear 프로젝트·이슈를 여기서 만들기 (합의 전입니다)
-- 상태·완료일·스프린트·진행률 적기 (Linear 이 정본입니다)
-- 확인 못 한 숫자를 사실처럼 적기
+- `product/`·`architecture/`·`contracts/`·`adr/` 수정
+- PR 생성·병합
+- Linear 프로젝트·이슈 생성
+- 확인하지 못한 수치나 APP 번호 작성

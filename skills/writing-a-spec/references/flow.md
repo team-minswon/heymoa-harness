@@ -5,12 +5,16 @@ spec 은 **구현 착수 때** 씁니다. 이슈를 만들 때가 아닙니다 �
 
 spec은 팀이 함께 검토하는 정본이므로 **docs 레포에 저장합니다.**
 
+먼저 현재 workflow 상태를 확인합니다.
+
+`transitioning-workflow-state` 스킬로 `writing-a-spec`, `APP-123`을 전환합니다.
+
 ## 저장·양식·동기화
 
 - **저장**: docs 레포의
   `projects/PRO-<번호>-<이름>/spec/APP-<번호>/spec.md`입니다. 프로젝트 폴더는
   `docs-read.sh --project`로 찾고, `docs-commit.sh` worktree에서 PR로 합칩니다.
-- **양식**: `${CLAUDE_PLUGIN_ROOT}/skills/writing-a-spec/references/spec.md`를 그대로
+- **양식**: `<플러그인 루트>/skills/writing-a-spec/references/spec.md`를 그대로
   씁니다. 같은 APP의 spec이 있으면 새 파일을 만들지 않고 그 파일을 고칩니다.
 - **동기화**: Linear 이슈·댓글과 머지된 PRD를 입력으로 읽고, 읽은 docs ref와 SHA를
   spec 머리에 남깁니다. spec PR을 열면 이슈에 결정 요약과 PR 링크를 댓글 하나로
@@ -20,9 +24,9 @@ spec은 팀이 함께 검토하는 정본이므로 **docs 레포에 저장합니
 ## 1. 문맥을 모읍니다
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --prd PRO-15
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha
+<플러그인 루트>/scripts/repo-context.sh
+<플러그인 루트>/scripts/docs-read.sh --prd PRO-15
+<플러그인 루트>/scripts/docs-read.sh --sha
 ```
 
 읽는 것: 이슈 본문과 댓글 · 그 프로젝트의 PRD · 건드릴 계약
@@ -32,9 +36,9 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha
 
 이미 spec이 있으면 새로 만들지 말고 **기존 파일을 고칩니다.** spec은 하나만 유지합니다.
 
-## 2. 의사결정을 확인합니다
+## 2. 확인된 의사결정을 검토합니다
 
-`clarifying-decisions` skill을 씁니다. spec에서 확인할 내용은 다음과 같습니다.
+이전 `clarifying-decisions` 세션의 요약에서 다음 내용을 확인합니다.
 
 - 어느 대안을 왜 버리나 — 이게 안 나오면 첫 아이디어를 적게 됩니다
 - 계약을 깨나. 깬다면 누가 먼저 배포돼야 하나
@@ -44,14 +48,15 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha
 
 **계약이 뭐라고 정했는지·코드가 어떻게 생겼는지는 묻지 않고 열어봅니다.**
 
-**사용자가 설계 결정과 위험 요약을 확인하기 전에는 쓰지 않습니다.**
+**사용자가 설계 결정과 위험 요약을 확인하지 않았다면 쓰지 않습니다.**
+`/moa:decide spec APP-123`을 안내하고 현재 세션을 끝냅니다.
 
 ## 3. worktree를 준비합니다
 
-docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`rules/reading-docs.md`).
+docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`<플러그인 루트>/rules/reading-docs.md`).
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-commit.sh --prepare --branch docs/app-123/agent-tools
+<플러그인 루트>/scripts/docs-commit.sh --prepare --branch docs/app-123/tool-approval
 # → MOA_DOCS_WT=… MOA_DOCS_BRANCH=… MOA_DOCS_BASE=…
 ```
 
@@ -65,7 +70,7 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/docs-commit.sh --prepare --branch docs/app-123/age
 경로는 이렇게 얻습니다.
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --project PRO-15
+<플러그인 루트>/scripts/docs-read.sh --project PRO-15
 # → projects/PRO-15-관측-스택-Grafana-이관
 ```
 
@@ -84,8 +89,8 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --project PRO-15
 ## 5. PR을 엽니다
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-commit.sh --finish \
-  --branch docs/app-123/agent-tools \
+<플러그인 루트>/scripts/docs-commit.sh --finish \
+  --branch docs/app-123/tool-approval \
   --title "[APP-123] 도구 승인 UX 설계" \
   --body-file <본문 파일>
 ```
@@ -101,13 +106,11 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/docs-commit.sh --finish \
 ## 6. 남깁니다
 
 이슈에 **② 설계 확정** 댓글 하나를 답기 직전에
-`${CLAUDE_PLUGIN_ROOT}/skills/picking-up-an-issue/references/tracking.md`의 댓글 규칙만 읽습니다.
+`<플러그인 루트>/skills/picking-up-an-issue/references/tracking.md`의 댓글 규칙만 읽습니다.
 무엇을 정했고 무엇을 일부러 안 했나, 그리고 spec PR 링크. 존댓말입니다.
 
-다음은 `/moa:plan APP-123` 이라고 제안하고 **멈춥니다.**
-
-PR 이 아직 안 머지됐으면 그 사실을 함께 알립니다 — plan 이 `origin/main` 을 먼저
-보기 때문에 어디서 읽을지가 달라집니다.
+spec PR이 main에 병합된 뒤 실행할 `/moa:plan APP-123`을 안내하고 멈춥니다. 리뷰 브랜치
+기준 계획은 사용자가 명시한 경우만 허용합니다. 다음 스킬은 새 세션에서 시작합니다.
 
 ## 하지 않는 것
 

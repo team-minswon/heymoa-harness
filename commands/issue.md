@@ -1,12 +1,13 @@
 ---
 description: Linear 이슈를 불러와 지금 어디까지 왔는지 브리핑합니다
 argument-hint: "[APP-번호]"
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), mcp__plugin_linear_linear__*
 ---
 
 ## 지금 여기
 
 - 레포 문맥: !`${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh`
+- workflow 상태: !`${CLAUDE_PLUGIN_ROOT}/scripts/transition.sh status`
 
 ## 할 일
 

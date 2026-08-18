@@ -8,6 +8,7 @@
 #   docs-read.sh --prd PRO-15          그 프로젝트의 prd.md
 #   docs-read.sh --spec APP-123        그 이슈의 spec.md
 #   docs-read.sh --spec-path APP-123   그 이슈의 spec.md 경로만
+#   docs-read.sh --ref <ref> <위 명령> plugin이 만든 checkpoint ref에서 읽기
 #
 # 왜 스크립트인가 — 규칙을 문장으로 적으면 건너뛰어집니다. 아래 셋을 빠뜨리면
 # 잘못된 결과를 정상으로 처리할 수 있으므로 한 군데서 강제합니다.
@@ -28,6 +29,7 @@ set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 registry="$here/registry/repos.json"
+override_ref=""
 
 die() { printf '%s\n' "$2" >&2; exit "$1"; }
 note() { printf '%s\n' "$*" >&2; }
@@ -43,6 +45,10 @@ DOCS="$("$here/scripts/repo-context.sh" MOA_DOCS_ROOT 2>/dev/null)"
 # 않고 레지스트리에서 받습니다.
 _ref_for() {
   local path="${1:-}" best_len=-1 best_ref
+  if [ -n "$override_ref" ]; then
+    printf '%s' "$override_ref"
+    return 0
+  fi
   best_ref="$(jq -r '.docs.defaultRef' "$registry")"
   while IFS=$'\t' read -r prefix ref; do
     [ -n "$prefix" ] || continue
@@ -104,7 +110,7 @@ _project_dir() {
 _spec_path() {
   local n="${1#APP-}"; n="${n#app-}"
   local hit
-  hit="$(_ls projects/ | grep -E "/spec/APP-$n/[^/]+\.md$" | head -1)"
+  hit="$(_ls projects/ | grep -E "/spec/APP-$n/spec\.md$" | head -1)"
   [ -n "$hit" ] || die 5 "APP-$n 의 spec 을 못 찾았습니다."
   printf '%s\n' "$hit"
 }
@@ -113,6 +119,11 @@ _spec_path() {
 # `exit 5`가 호출부까지 전달되지 않고, `_cat`이 빈 인자를 받아 "경로가 필요합니다(2)"로
 # 바뀔 수 있습니다. plan 게이트는 5를 보고 "spec이 없다"를 판단하므로 오류를
 # 틀립니다. 변수로 먼저 받고 종료 코드를 확인한 뒤 부릅니다.
+if [ "${1:-}" = --ref ]; then
+  override_ref="${2:?ref가 필요합니다}"
+  shift 2
+fi
+
 case "${1:-}" in
   --sha)   _fetch; _provenance "$(_ref_for "${2:-}")"; echo ;;
   --ls)    _fetch; _ls "${2:-}" ;;

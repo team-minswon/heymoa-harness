@@ -1,10 +1,12 @@
 # 구현 계획 작성 흐름
 
+`transitioning-workflow-state` 스킬로 `writing-a-plan`, `APP-123`을 전환합니다.
+
 ## 저장·양식·동기화
 
 - **저장**: 현재 코드 레포의 `MOA_PLAN_PATH`입니다. 실제 경로는
   `repo-context.sh MOA_PLAN_PATH`로 받고 `{n}`과 `{slug}`만 치환합니다.
-- **양식**: `${CLAUDE_PLUGIN_ROOT}/skills/writing-a-plan/references/plan.md`를 그대로
+- **양식**: `<플러그인 루트>/skills/writing-a-plan/references/plan.md`를 그대로
   씁니다. 같은 APP와 slug의 plan이 있으면 새 파일을 만들지 않고 그 파일을 고칩니다.
 - **동기화**: docs에서 읽은 spec의 ref·경로·SHA, Linear 이슈 번호, 레지스트리의
   브랜치 base·검증 명령을 plan 머리에 기록합니다. 이후 spec SHA가 달라지면 plan을
@@ -14,16 +16,16 @@
 **spec 이 없으면 쓰지 않습니다.** 첫 동작이 그 확인입니다.
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --spec APP-123
+<플러그인 루트>/scripts/docs-read.sh --spec APP-123
 ```
 
-`exit 5` 면 멈추고 "`/moa:spec APP-123` 이 먼저입니다"라고 알립니다.
+`exit 5` 면 멈추고 "`/moa:decide spec APP-123` 이 먼저입니다"라고 알립니다.
 spec 없이 plan을 쓰면 검토할 설계 기준이 없어 이슈 본문을 반복하게 됩니다.
 
 `--sha`로 **읽은 SHA를 확인하고** plan 머리에 기록합니다.
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha
+<플러그인 루트>/scripts/docs-read.sh --sha
 ```
 
 ## spec PR 이 아직 안 머지됐을 때
@@ -31,6 +33,12 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/docs-read.sh --sha
 `origin/main` 에 spec 이 없고 열린 PR 브랜치에만 있으면, 그 브랜치에서 읽되
 **읽은 ref 를 그대로 plan 머리에 적고** "spec PR 미머지" 를 함께 알립니다.
 어디서 읽었는지가 남으면 나중에 대조가 됩니다.
+
+```bash
+<플러그인 루트>/scripts/docs-read.sh --ref docs/app-123/<slug> --spec APP-123
+```
+
+브랜치는 열린 spec PR에서 확인하며 추측하지 않습니다.
 
 ## spec을 검토합니다
 
@@ -63,11 +71,11 @@ plan은 spec을 현재 레포의 구현 계획으로 구체화합니다. 그대�
 양식은 같은 폴더의 `plan.md`입니다. 저장 경로는 레지스트리가 정합니다.
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh MOA_PLAN_PATH
+<플러그인 루트>/scripts/repo-context.sh MOA_PLAN_PATH
 # docs/issues/APP-{n}-{slug}/plan.md
 ```
 
-`{slug}` 는 브랜치 슬러그와 같게 씁니다 (`feat/app-123/agent-tools` → `agent-tools`).
+`{slug}` 는 브랜치 슬러그와 같게 씁니다 (`feat/app-123/tool-approval` → `tool-approval`).
 브랜치가 아직 없으면 영문 케밥으로 정하고, 그 이름을 plan 의 `- 브랜치:` 줄에 적습니다.
 
 **식별자는 영어만**입니다. 문서 본문은 한글입니다.
@@ -100,4 +108,5 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/repo-context.sh MOA_PLAN_PATH
 plan 경로를 알리고, 이슈에 **댓글은 달지 않습니다** — plan 은 착수 산출물이고,
 댓글 다섯 순간의 ①은 브랜치를 팔 때입니다.
 
-다음은 구현이고 **이 하네스의 범위 밖**입니다. 각 레포의 하네스로 넘긴다고 말하고 멈춥니다.
+다음은 구현이고 **이 하네스의 범위 밖**입니다. plan의 마지막 관문과 사용자가 확인한 구현
+범위를 요약하고 구현 레포의 하네스로 `APP-123`을 착수하라고 안내합니다.

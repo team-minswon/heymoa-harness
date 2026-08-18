@@ -1,7 +1,7 @@
 ---
 description: 너무 큰 이슈를 서브이슈로 쪼개고 순서를 겁니다
 argument-hint: "[APP-번호]"
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), mcp__plugin_linear_linear__*
 ---
 
 ## 지금 여기
