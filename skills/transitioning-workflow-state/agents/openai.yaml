@@ -1,0 +1,4 @@
+interface:
+  display_name: "Workflow State Transition"
+  short_description: "다음 단계로 이동할 때 상태를 전환하고 계측합니다"
+  default_prompt: "다음 작업 단계로 넘어가기 전에 workflow 상태를 전환해줘."

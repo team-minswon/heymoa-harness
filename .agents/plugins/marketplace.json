@@ -1,0 +1,21 @@
+{
+  "name": "heymoa",
+  "interface": {
+    "displayName": "HeyMoa"
+  },
+  "plugins": [
+    {
+      "name": "moa",
+      "version": "0.1.0",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "description": "Codex workflow의 상태 전환만 기록합니다. Claude 는 hooks/claude-hooks.json 을 씁니다.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${PLUGIN_ROOT}/scripts/transition.sh\" hook-start codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${PLUGIN_ROOT}/scripts/transition.sh\" hook-end codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

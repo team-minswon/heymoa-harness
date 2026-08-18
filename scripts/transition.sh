@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# 세션의 상태 구간과 토큰 사용량만 기록합니다.
+
+set -uo pipefail
+umask 077
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+store="${MOA_WORKFLOW_DIR:-${MOA_METRICS_DIR:-$HOME/.heymoa}/workflow}"
+
+die() { printf '%s\n' "$2" >&2; exit "$1"; }
+command -v jq >/dev/null 2>&1 || die 2 "jq 가 필요합니다."
+
+run_key() {
+  local raw
+  raw="${MOA_WORKFLOW_KEY:-${TMUX_PANE:-${WEZTERM_PANE:-}}}"
+  [ -n "$raw" ] || raw="cwd-$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
+  raw="${raw#%}"
+  printf '%s' "$raw" | tr -c 'A-Za-z0-9._-' '_'
+}
+
+dir="$store/$(run_key)"
+session="$dir/session.json"
+active="$dir/active.json"
+measurements="$store/measurements.tsv"
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+atomic_json() {
+  local target="$1" tmp
+  mkdir -p "$dir" || die 2 "workflow 저장 폴더를 만들 수 없습니다: $dir"
+  tmp="$(mktemp "$dir/.state.XXXXXX")" || die 2 "임시 상태 파일을 만들 수 없습니다."
+  jq . >"$tmp" || die 2 "workflow JSON을 만들지 못했습니다."
+  mv "$tmp" "$target" || die 2 "workflow 상태를 갱신하지 못했습니다: $target"
+}
+
+valid_state() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
+}
+
+usage_for() {
+  local runtime="$1" main="$2" sub
+  [ "$main" != "-" ] && [ -r "$main" ] || { printf '0\t0\t0\t0\n'; return; }
+
+  if [ "$runtime" = codex ]; then
+    jq -r '
+      select(.type == "event_msg" and .payload.type == "token_count")
+      | .payload.info.total_token_usage
+      | [(.input_tokens // 0), (.output_tokens // 0),
+         (.cached_input_tokens // 0), (.cache_write_input_tokens // 0)] | @tsv
+    ' "$main" 2>/dev/null | tail -1
+    return
+  fi
+
+  sub="${main%.jsonl}/subagents"
+  {
+    printf '%s\n' "$main"
+    [ ! -d "$sub" ] || find "$sub" -name '*.jsonl' -type f 2>/dev/null
+  } | while IFS= read -r file; do
+    jq -r '
+      (.message.usage // {}) as $u
+      | [($u.input_tokens // 0), ($u.output_tokens // 0),
+         ($u.cache_read_input_tokens // 0), ($u.cache_creation_input_tokens // 0)] | @tsv
+    ' "$file" 2>/dev/null
+  done | awk -F'\t' -v OFS='\t' '{a+=$1;b+=$2;c+=$3;d+=$4} END {print a+0,b+0,c+0,d+0}'
+}
+
+close_active() {
+  local status runtime session_id transcript state scope started started_epoch
+  local baseline current input output cached cache_write seconds ended
+  [ -r "$active" ] || return 0
+  status="$(jq -r '.status // ""' "$active")"
+  [ "$status" = working ] || return 0
+
+  # 옛 스키마(.skill/.scope 만 있고 .state·.startedAtEpoch·.baseline 이 없음)가 남아 있으면
+  # 아래 계산이 "null: unbound variable" 로 죽어 SessionStart 자체가 실패했다. 닫기만 하고 넘어간다.
+  if ! jq -e '(.state | type == "string") and (.startedAtEpoch | type == "number") and (.baseline | type == "object")' \
+      "$active" >/dev/null 2>&1; then
+    jq --arg at "$(now)" '.status="closed" | .endedAt=$at | .closedReason="legacy-schema"' \
+      "$active" | atomic_json "$active"
+    return 0
+  fi
+
+  runtime="$(jq -r '.runtime // "unknown"' "$active")"
+  session_id="$(jq -r '.sessionId // "-"' "$active")"
+  transcript="$(jq -r '.transcriptPath // "-"' "$active")"
+  state="$(jq -r '.state' "$active")"
+  scope="$(jq -r '.scope' "$active")"
+  started="$(jq -r '.startedAt' "$active")"
+  started_epoch="$(jq -r '.startedAtEpoch' "$active")"
+  baseline="$(jq -r '.baseline | [.input,.output,.cached,.cacheWrite] | @tsv' "$active")"
+  current="$(usage_for "$runtime" "$transcript")"
+  [ -n "$current" ] || current=$'0\t0\t0\t0'
+  read -r input output cached cache_write < <(
+    awk -F'\t' -v OFS='\t' -v base="$baseline" -v cur="$current" '
+      BEGIN {
+        split(base,b,"\t"); split(cur,c,"\t")
+        for (i=1;i<=4;i++) {d=c[i]-b[i]; if (d<0) d=0; printf "%s%s",d,(i<4?OFS:ORS)}
+      }')
+  ended="$(now)"
+  seconds=$(( $(date +%s) - started_epoch ))
+
+  mkdir -p "$store" || die 2 "workflow 저장 폴더를 만들 수 없습니다: $store"
+  if [ ! -e "$measurements" ]; then
+    printf 'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write\n' \
+      >"$measurements"
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$runtime" "$session_id" "$state" "$scope" "$started" "$ended" "$seconds" \
+    "$input" "$output" "$cached" "$cache_write" >>"$measurements"
+
+  jq --arg at "$ended" '.status="closed" | .endedAt=$at' "$active" | atomic_json "$active"
+}
+
+mode="${1:-status}"
+[ $# -eq 0 ] || shift
+
+case "$mode" in
+hook-start)
+  runtime="${1:-unknown}"
+  payload="$(cat)" || exit 0
+  session_id="$(printf '%s' "$payload" | jq -r '.session_id // "-"' 2>/dev/null)"
+  transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // "-"' 2>/dev/null)"
+  close_active
+  jq -n --arg runtime "$runtime" --arg sessionId "$session_id" \
+    --arg transcriptPath "$transcript" --arg at "$(now)" \
+    '{version:1,runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,startedAt:$at}' \
+    | atomic_json "$session"
+  context="플러그인 루트: $here. 공용 skill·rule의 <플러그인 루트> 표기는 이 절대경로로 바꿔 실행합니다. 단계형 작업을 시작하거나 다음 단계로 넘어가기 전에 transitioning-workflow-state 스킬로 state와 scope를 전환합니다. 단순 질의·읽기는 계측하지 않습니다. 개발 레포가 상태 목록을 정의했다면 해당 AGENTS.md를 따릅니다. 상태 실행기: $here/scripts/transition.sh"
+  jq -n --arg context "$context" \
+    '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$context}}'
+  ;;
+
+hook-end)
+  payload="$(cat)" || exit 0
+  if [ -r "$session" ]; then
+    transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // ""' 2>/dev/null)"
+    if [ -n "$transcript" ]; then
+      jq --arg path "$transcript" '.transcriptPath=$path' "$session" | atomic_json "$session"
+      [ ! -r "$active" ] || jq --arg path "$transcript" '.transcriptPath=$path' "$active" | atomic_json "$active"
+    fi
+  fi
+  close_active
+  ;;
+
+start)
+  state="" scope=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --state|--skill) state="${2:?}"; shift ;;
+      --scope) scope="${2:?}"; shift ;;
+      *) die 2 "모르는 인자: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$state" ] && [ -n "$scope" ] || die 2 "--state와 --scope가 필요합니다."
+  valid_state "$state" || die 2 "상태 이름이 올바르지 않습니다: $state"
+
+  if [ -r "$active" ]; then
+    current_state="$(jq -r '.state // ""' "$active")"
+    current_scope="$(jq -r '.scope // ""' "$active")"
+    current_status="$(jq -r '.status // ""' "$active")"
+    if [ "$current_state" = "$state" ] && [ "$current_scope" = "$scope" ] && \
+       [ "$current_status" = working ]; then
+      printf '재개: %s · %s\n' "$state" "$scope"
+      exit 0
+    fi
+    close_active
+  fi
+
+  runtime=unknown; session_id=-; transcript=-
+  if [ -r "$session" ]; then
+    runtime="$(jq -r '.runtime // "unknown"' "$session")"
+    session_id="$(jq -r '.sessionId // "-"' "$session")"
+    transcript="$(jq -r '.transcriptPath // "-"' "$session")"
+  fi
+  usage="$(usage_for "$runtime" "$transcript")"; [ -n "$usage" ] || usage=$'0\t0\t0\t0'
+  IFS=$'\t' read -r input output cached cache_write <<<"$usage"
+  jq -n --arg state "$state" --arg scope "$scope" --arg at "$(now)" \
+    --arg runtime "$runtime" --arg sessionId "$session_id" --arg transcriptPath "$transcript" \
+    --argjson epoch "$(date +%s)" --argjson input "${input:-0}" --argjson output "${output:-0}" \
+    --argjson cached "${cached:-0}" --argjson cacheWrite "${cache_write:-0}" \
+    '{version:1,status:"working",state:$state,scope:$scope,startedAt:$at,startedAtEpoch:$epoch,
+      runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,
+      baseline:{input:$input,output:$output,cached:$cached,cacheWrite:$cacheWrite}}' \
+    | atomic_json "$active"
+  printf '시작: %s · %s\n' "$state" "$scope"
+  ;;
+
+status)
+  printf 'workflow: %s\n' "$dir"
+  [ ! -r "$session" ] || { printf '\n세션\n'; jq . "$session"; }
+  [ ! -r "$active" ] || { printf '\n상태\n'; jq . "$active"; }
+  ;;
+
+metrics)
+  [ -r "$measurements" ] || die 5 "저장된 상태 계측이 없습니다: $measurements"
+  column -t -s$'\t' "$measurements"
+  ;;
+
+*) die 2 "사용법: transition.sh start|hook-start|hook-end|status|metrics" ;;
+esac
