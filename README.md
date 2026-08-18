@@ -1,21 +1,105 @@
 # heymoa-harness
 
-HeyMoa 팀의 **공통 하네스**. 기획·합의 문서 파이프라인과 개발 계측을 갖는다.
+HeyMoa의 제품 결정을 PRD, 프로젝트 문서, 구현 이슈, spec, plan으로 연결하는 공통
+하네스입니다. Claude Code와 Codex에서 같은 문서 규칙을 사용하고, 단계별 작업 시간과 토큰을
+기록합니다.
 
-구현·테스트·코드 리뷰·PR 랜딩은 **각 레포의 하네스**가 갖는다. 여기는 그 앞뒤에 있는 것만 한다.
+구현, 테스트, 코드 리뷰, PR 병합은 각 개발 레포의 하네스가 맡습니다.
 
+## 작업 흐름
+
+```mermaid
+flowchart LR
+    D1["결정 확인<br/>/moa:decide prd"] --> PRD["PRD<br/>/moa:prd"]
+    PRD --> DOCS["필요한 프로젝트 문서<br/>/moa:project-docs"]
+    DOCS --> DRAFT["이슈 초안과 docs PR<br/>/moa:draft-issues"]
+    DRAFT -->|"필수 리뷰 · main 병합"| PUBLISH["Linear 발행<br/>/moa:project"]
+    PUBLISH --> ISSUE["이슈 확인<br/>/moa:issue"]
+    ISSUE --> D2["설계 결정<br/>/moa:decide spec"]
+    D2 --> SPEC["spec PR<br/>/moa:spec"]
+    SPEC -->|"main 병합"| PLAN["구현 계획<br/>/moa:plan"]
+    PLAN --> DEV["개발 레포 하네스"]
 ```
-[기획·합의 — docs 레포]                     [구현 — 각 코드 레포]
-  /moa:prd      결정 확인 → PRD → docs PR     /moa:issue   이슈 문맥 브리핑
-       ↓ 팀원 GitHub 리뷰                     /moa:split   서브이슈로 쪼개기
-  /moa:project  Linear 프로젝트 + 이슈들  ──▶  /moa:spec    결정 확인 → spec → docs PR
-                                              /moa:plan    구현 계획
-[언제든]  /moa:metrics  이슈·프로젝트별 시간·토큰   /moa:context  레포 판정 진단
+
+각 단계는 결과를 보여주고 필요한 사람의 판단을 기다립니다. PR 검토, 외부 쓰기 승인,
+main 병합을 자동으로 건너뛰지 않습니다.
+
+## 주요 명령
+
+| 명령 | 결과 |
+|---|---|
+| `/moa:decide prd <주제>` | PRD 작성 전 범위, 결정, 위험, 열린 질문 확인 |
+| `/moa:prd PRO-N` | `projects/PRO-N-<이름>/prd.md` checkpoint |
+| `/moa:project-docs PRO-N` | 필요한 아키텍처·계약·데이터·운영·QA 문서만 작성 |
+| `/moa:draft-issues PRO-N` | `PRO-N-Ixx` 이슈 초안, 의존 관계, docs 검토 PR |
+| `/moa:project PRO-N` | 승인 후 Linear 프로젝트와 APP 이슈 발행 |
+| `/moa:issue APP-N` | 이슈, 블로커, PRD, spec, plan을 읽고 다음 단계 판정 |
+| `/moa:split APP-N` | 큰 이슈를 하위 이슈와 선행 관계로 분리 |
+| `/moa:decide spec APP-N` | 이슈별 설계 결정 확인 |
+| `/moa:spec APP-N` | `projects/PRO-N-<이름>/spec/APP-N/spec.md` PR |
+| `/moa:plan APP-N` | 개발 레포의 `docs/issues/APP-N-<slug>/plan.md` |
+| `/moa:context` | 현재 레포의 브랜치, 검증 명령, docs 위치 확인 |
+| `/moa:metrics` | 저장된 workflow 상태별 시간과 토큰 조회 |
+
+명령은 Claude Code의 얇은 진입점입니다. 실제 절차와 양식은 각 [skill](skills/)의
+`references/`에 있습니다.
+
+## 문서와 Linear 경계
+
+- docs 레포에서는 `projects/`만 씁니다. `product/`, `architecture/`, `contracts/`,
+  `adr/`는 읽기 전용입니다.
+- docs는 공유 checkout이 아니라 원격 ref에서 읽습니다.
+- 문서를 쓸 때는 별도 worktree를 사용합니다.
+- 프로젝트와 이슈 초안은 docs PR에서 검토하고 main에 병합한 뒤 Linear에 발행합니다.
+- Linear 쓰기는 미리보기를 보여주고 사용자가 승인한 뒤에만 실행합니다.
+- 확인하지 못한 APP 번호, 수치, 계약 상태는 추측하지 않습니다.
+
+문서 조회는 [docs-read.sh](scripts/docs-read.sh), 쓰기 경계와 worktree 처리는
+[docs-commit.sh](scripts/docs-commit.sh)가 맡습니다. 레포별 브랜치, 검증 명령, plan 경로,
+Linear 라벨의 정본은 [registry/repos.json](registry/repos.json)입니다.
+
+## 플러그인 구조
+
+| 경로 | 책임 |
+|---|---|
+| `commands/` | Claude Code의 `/moa:*` 진입 명령 |
+| `skills/` | 단계별 판단, 절차, 규칙, 산출물 양식 |
+| `rules/` | 여러 스킬이 함께 쓰는 docs·레포·문체 경계 |
+| `hooks/claude-hooks.json` | Claude 세션 시작·종료 계측 |
+| `hooks/codex-hooks.json` | Codex 세션 시작·종료 계측 |
+| `scripts/` | docs 접근, 레포 판정, 상태 기록, 자체 검증 |
+| `registry/repos.json` | HeyMoa 레포별 실행 설정 |
+
+최상위 `templates/`는 두지 않습니다. 양식은 사용하는 스킬의 `references/`에 두고 필요한
+순간에만 읽습니다.
+
+## 상태 계측
+
+`SessionStart`는 단계형 작업을 시작하거나 다음 단계로 넘어가기 전에
+`transitioning-workflow-state` 스킬로 `state`와 `scope`를 전환하라는 기준을 추가합니다.
+단순 질의와 읽기는 계측하지 않습니다.
+
+새 상태가 시작되면 이전 상태 구간을 저장하고, `SessionEnd`는 마지막 구간을 저장합니다.
+Claude와 Codex는 서로 다른 hook 파일을 사용하지만 [transition.sh](scripts/transition.sh)와
+저장 형식은 공유합니다.
+
+```text
+~/.heymoa/workflow/<run>/session.json   현재 세션과 transcript
+~/.heymoa/workflow/<run>/active.json    현재 상태와 시작 기준값
+~/.heymoa/workflow/measurements.tsv     닫힌 상태 구간
 ```
+
+```text
+runtime  session  state  scope  started_at  ended_at  seconds  input  output  cached  cache_write
+```
+
+완료율, 인계율, 산출물 완료 조건, skill·rule 사용 빈도는 기록하지 않습니다.
 
 ## 설치
 
-각 레포의 `.claude/settings.json` 에 아래를 **병합**한다. 기존 `extraKnownMarketplaces`·`enabledPlugins` 를 덮어쓰지 말고 키를 더한다.
+### Claude Code
+
+각 레포의 `.claude/settings.json`에 기존 설정을 보존하면서 다음 키를 병합합니다.
 
 ```json
 {
@@ -28,64 +112,38 @@ HeyMoa 팀의 **공통 하네스**. 기획·합의 문서 파이프라인과 개
 }
 ```
 
-폴더를 신뢰하면 마켓플레이스가 자동으로 붙고 플러그인이 켜진다.
+로컬 개발본은 Claude Code에서 다음 경로를 마켓플레이스로 추가합니다.
 
-개발 중에는 로컬 경로로 붙인다.
-
-```
+```text
 /plugin marketplace add /Users/min/Projects/HeyMoa/heymoa-harness
 ```
 
-## 무엇을 고치면 되나
+### Codex
 
-| 바꾸고 싶은 것 | 어디 |
-|---|---|
-| 레포별 브랜치·검증 명령·plan 경로·Linear 라벨 | `registry/repos.json` |
-| docs 레포에서 읽을 ref (경로별) | `registry/repos.json` 의 `docs.refs` |
-| 산출물 저장 경로·양식·동기화 | 해당 `skills/<name>/SKILL.md`와 `references/` |
-| 이슈 본문 규칙 | `skills/writing-an-issue/references/rules.md` |
-| 이슈 상태·댓글 규칙 | `skills/picking-up-an-issue/references/tracking.md` |
-| 각 단계가 하는 일 | `skills/` |
-| 계측이 재는 것 | `scripts/metrics.sh` |
-
-**`registry/repos.json` 이 레포 사실의 유일한 정본이다.** 같은 값을 rule 이나 skill 본문에 옮겨 적지 않는다. 사본은 반드시 어긋난다.
-
-## 플러그인 구조
-
-- `skills/` — 실행 절차를 소유한다. `SKILL.md`는 로딩 지침만 두고, 작업별 규칙·흐름·
-  산출물 양식은 각 skill의 `references/`에 둔다
-- `rules/` — 거의 모든 skill이 함께 쓰는 정본 경계와 문체 규칙만 둔다
-- `hooks/` — 실행 귀속, transcript 계측, 자동 집계 상태를 관측한다
-
-`commands/`는 위 skill을 호출하는 얇은 진입점입니다. 절차·양식·정본 규칙을 command에
-복사하지 않습니다.
-
-## 경계
-
-- docs 레포에서 **쓰는 곳은 `projects/` 뿐**이다. `product/`·`architecture/`·`contracts/`·`adr/` 는 읽기만 한다. `scripts/docs-commit.sh` 가 이 경계를 강제한다.
-- docs 레포의 **공유 체크아웃을 건드리지 않는다.** 별도 worktree 를 파서 쓰고 지운다.
-- docs 는 워킹트리가 아니라 **원격 ref** 에서 읽는다. 남의 작업 브랜치에 체크아웃돼 있을 수 있다.
-
-## docs 읽기
-
-docs는 `scripts/docs-read.sh`로만 읽는다. 먼저 `scripts/repo-context.sh`로 현재 레포와
-docs 위치를 확인하고, `--ls`·`--cat`·`--project`·`--prd`·`--spec` 중 목적에 맞는
-명령을 쓴다. 출력과 함께 나온 `docs <ref> @ <SHA>`를 spec·plan에 남긴다.
-
-전체 절차와 종료 코드 처리는 `rules/reading-docs.md`가 정본이다.
-
-## 계측
-
-hook 은 **어느 transcript 가 누구 것인지**만 기록한다. 토큰은 hook payload 에 오지 않아서 `scripts/metrics.sh` 가 transcript 를 훑어 집계한다.
-
-```
-~/.heymoa/runs/<run>/agents.tsv   hook 이 쌓는 귀속 기록
-~/.heymoa/metrics.tsv             집계 결과 (이슈별 · 프로젝트별)
-~/.heymoa/monitor.status          마지막 자동 집계 시각과 성공 여부
-~/.heymoa/monitor.log             마지막 자동 집계 로그
+```bash
+codex plugin marketplace add /Users/min/Projects/HeyMoa/heymoa-harness
+codex plugin add moa@heymoa
 ```
 
-`SessionStart`·`SubagentStop`·`Stop` hook은 귀속을 기록한다. 최상위 `Stop` hook은
-`metrics.sh --write`도 비동기로 실행해 집계 파일과 모니터 상태를 갱신한다. hook은
-세션을 막지 않고, 계측이 실패해도 `exit 0` 한다. 마지막 자동 집계 상태는
-`/moa:metrics --status`로 본다.
+현재 Codex CLI의 로컬 플러그인 설치는 user scope입니다. 설치하면 HeyMoa가 아닌
+workspace에도 스킬과 hook이 노출될 수 있습니다. 런타임별 skill root와 HeyMoa 경로 guard를
+도입하기 전까지는 이 제약을 확인하고 사용합니다.
+
+Linear 명령에는 공식 Linear 플러그인 인증이 필요합니다. 인증되지 않으면 문서 작성과 검토까지만
+진행하고 Linear 읽기·쓰기는 중단합니다.
+
+## 검증
+
+```bash
+./scripts/selfcheck.sh
+```
+
+JSON과 셸 문법, 플러그인 구조, docs 읽기 경계, worktree 보존, 상태 전환, Claude·Codex 토큰
+계측을 확인합니다. hook이나 플러그인 설치본을 바꾼 뒤에는 새 세션을 시작해야 반영됩니다.
+
+## 현재 범위 밖
+
+- 개발 레포의 구현·테스트·PR 병합
+- Claude와 Codex의 교차 적대적 코드 리뷰 실행기와 리뷰 계측
+- Linear 발행 이후 실제 개발 진행률 관리
+
