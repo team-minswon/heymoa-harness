@@ -22,6 +22,7 @@ description: Use internally whenever a HeyMoa Linear issue or sub-issue must be 
 
 1. skill이 선택되면 이 `SKILL.md`만 읽습니다.
 2. 이슈 생성·수정이 확정되면 `references/rules.md`와 `references/flow.md`를 읽습니다.
-3. 본문을 작성할 때 `references/issue.md`를 읽습니다.
+3. 본문을 작성할 때 `<플러그인 루트>/rules/writing-style.md`와 `references/issue.md`를
+   읽습니다.
 
 다른 skill은 이 파일들의 내용을 복사하지 않고 `writing-an-issue`를 호출합니다.
