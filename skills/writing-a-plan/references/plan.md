@@ -2,7 +2,9 @@
 
 - 이슈: [APP-nnn](https://linear.app/minswon/issue/APP-nnn)
 - spec: docs `origin/main:projects/PRO-N-<이름>/spec/APP-nnn/spec.md` @ `3627661`
-- 브랜치: `feat/app-nnn/<slug>` ← `dev`
+- 프로젝트 브랜치: `<없음 또는 pro-N/<프로젝트-이름> ← integration branch>`
+- APP 브랜치: `feat/app-nnn/<slug>` ← `<프로젝트 브랜치 또는 부모 APP 브랜치>`
+- 병합: `<APP → base 방식, 프로젝트 브랜치를 쓰면 PRO → integration 방식>`
 - 검증: `<레지스트리 verify 전문>`
 
 **spec 의 SHA 를 반드시 적는다.** spec 이 뒤에 고쳐지면 `docs-read.sh --sha` 와 대조해서

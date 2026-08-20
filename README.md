@@ -4,7 +4,8 @@ HeyMoa의 제품 결정을 PRD, 프로젝트 문서, 구현 이슈, spec, plan�
 하네스입니다. Claude Code와 Codex에서 같은 문서 규칙을 사용하고, 단계별 작업 시간과 토큰을
 기록합니다.
 
-구현, 테스트, 코드 리뷰, PR 병합은 각 개발 레포의 하네스가 맡습니다.
+구현과 코드 리뷰는 각 개발 레포의 하네스가 맡습니다. 로컬 worktree 병합은 이 하네스가
+레포별 검증 명령과 브랜치 규칙을 읽어 실행합니다.
 
 ## 작업 흐름
 
@@ -38,6 +39,7 @@ main 병합을 자동으로 건너뛰지 않습니다.
 | `/moa:decide spec APP-N` | 이슈별 설계 결정 확인 |
 | `/moa:spec APP-N` | `projects/PRO-N-<이름>/spec/APP-N/spec.md` PR |
 | `/moa:plan APP-N` | 개발 레포의 `docs/issues/APP-N-<slug>/plan.md` |
+| `/moa:merge <source-worktree>` | source를 rebase·검증한 뒤 현재 worktree에 규칙대로 병합 |
 | `/moa:context` | 현재 레포의 브랜치, 검증 명령, docs 위치 확인 |
 | `/moa:metrics` | 저장된 workflow 상태별 시간과 토큰 조회 |
 
@@ -57,6 +59,24 @@ main 병합을 자동으로 건너뛰지 않습니다.
 문서 조회는 [docs-read.sh](scripts/docs-read.sh), 쓰기 경계와 worktree 처리는
 [docs-commit.sh](scripts/docs-commit.sh)가 맡습니다. 레포별 브랜치, 검증 명령, plan 경로,
 Linear 라벨의 정본은 [registry/repos.json](registry/repos.json)입니다.
+
+## 개발 브랜치 계층
+
+server, web, ai는 `dev → pro-N/<프로젝트-이름> → feat/app-N/<slug>` 순서로 브랜치를
+만듭니다. APP 브랜치는 PRO 브랜치로 squash merge하고, PRO 브랜치는 dev로 rebase
+merge해 APP별 commit 기록을 유지합니다. docs는 이 계층을 쓰지 않고 PRD부터 이슈
+초안까지 하나의 docs PR로 검토합니다.
+
+target worktree에서 source worktree 경로를 넘깁니다.
+
+```bash
+<플러그인 루트>/scripts/merge-worktree.sh <source-worktree>
+```
+
+스크립트는 두 worktree가 같은 저장소인지와 양쪽이 깨끗한지 확인하고, source를 target에
+rebase한 뒤 `MOA_VERIFY`를 실행합니다. 검증이 성공하면 APP → PRO는 squash commit,
+PRO → integration branch는 `--ff-only`로 끝냅니다. Git pre-hook은 fast-forward 병합을
+빠짐없이 다루지 못하므로 설치하지 않습니다.
 
 ## 플러그인 구조
 
@@ -90,8 +110,11 @@ Claude와 Codex는 서로 다른 hook 파일을 사용하지만 [transition.sh](
 ```
 
 ```text
-runtime  session  state  scope  started_at  ended_at  seconds  input  output  cached  cache_write
+runtime  session  state  scope  started_at  ended_at  seconds  input  output  cached  cache_write  cwd
 ```
+
+`cwd`로 어느 레포·worktree에서 실행한 구간인지 구분합니다. 이전 11열 TSV는 처음 읽거나
+새 구간을 저장할 때 보존한 채 `cwd=-`로 변환합니다.
 
 완료율, 인계율, 산출물 완료 조건, skill·rule 사용 빈도는 기록하지 않습니다.
 
@@ -143,7 +166,6 @@ JSON과 셸 문법, 플러그인 구조, docs 읽기 경계, worktree 보존, �
 
 ## 현재 범위 밖
 
-- 개발 레포의 구현·테스트·PR 병합
+- 개발 레포의 구현·코드 리뷰·원격 PR 병합
 - Claude와 Codex의 교차 적대적 코드 리뷰 실행기와 리뷰 계측
 - Linear 발행 이후 실제 개발 진행률 관리
-

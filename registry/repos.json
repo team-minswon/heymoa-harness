@@ -15,9 +15,12 @@
 
   "convention": {
     "branch": "{type}/app-{n}/{slug}",
+    "projectBranch": "pro-{n}/{project}",
+    "issueMerge": "squash",
+    "projectMerge": "rebase",
     "prTitle": "[APP-{n}] {title}",
     "prClose": "Closes APP-{n}",
-    "$comment": "조직 표준. Linear 키는 브랜치와 PR에 필수, 커밋에는 선택이다."
+    "$comment": "조직 표준. APP 브랜치는 PRO 브랜치로 squash merge하고, PRO 브랜치는 integrationBranch로 rebase merge한다. Linear 키는 APP 브랜치와 PR에 필수, 커밋에는 선택이다."
   },
 
   "docs": {
@@ -46,6 +49,7 @@
       "github": "team-minswon/heymoa-server",
       "integrationBranch": "dev",
       "linearLabel": "heymoa-server",
+      "projectBranches": true,
       "branchHierarchy": false,
       "usesPullRequests": true,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
@@ -56,16 +60,18 @@
       "github": "team-minswon/heymoa-web",
       "integrationBranch": "dev",
       "linearLabel": "heymoa-web",
+      "projectBranches": true,
       "branchHierarchy": false,
       "usesPullRequests": false,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
       "verify": "pnpm test:run && pnpm verify",
-      "note": "PR 도 GitHub Issue 도 쓰지 않는다. feature 브랜치를 로컬 squash-merge 로 dev 에 넣고 push 한다. CI 가 없으니 verify 가 유일한 관문이다."
+      "note": "PR 도 GitHub Issue 도 쓰지 않는다. APP 브랜치를 로컬 squash merge로 PRO 브랜치에 넣고, PRO 브랜치를 rebase merge로 dev에 넣어 push한다. CI 가 없으니 verify 가 유일한 관문이다."
     },
     "heymoa-ai": {
       "github": "team-minswon/heymoa-ai",
       "integrationBranch": "dev",
       "linearLabel": "heymoa-ai",
+      "projectBranches": true,
       "branchHierarchy": true,
       "usesPullRequests": true,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
@@ -77,6 +83,7 @@
       "github": "team-minswon/heymoa-infra",
       "integrationBranch": "main",
       "linearLabel": null,
+      "projectBranches": false,
       "branchHierarchy": false,
       "usesPullRequests": true,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
@@ -87,6 +94,7 @@
       "github": "team-minswon/heymoa-ontology",
       "integrationBranch": "main",
       "linearLabel": null,
+      "projectBranches": false,
       "branchHierarchy": false,
       "usesPullRequests": true,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
@@ -97,6 +105,7 @@
       "github": "team-minswon/heymoa-harness",
       "integrationBranch": "main",
       "linearLabel": null,
+      "projectBranches": false,
       "branchHierarchy": false,
       "usesPullRequests": true,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
@@ -107,6 +116,7 @@
       "github": "team-minswon/docs",
       "integrationBranch": "main",
       "linearLabel": null,
+      "projectBranches": false,
       "branchHierarchy": false,
       "usesPullRequests": true,
       "planPath": null,

@@ -75,20 +75,39 @@ plan은 spec을 현재 레포의 구현 계획으로 구체화합니다. 그대�
 # docs/issues/APP-{n}-{slug}/plan.md
 ```
 
-`{slug}` 는 브랜치 슬러그와 같게 씁니다 (`feat/app-123/tool-approval` → `tool-approval`).
-브랜치가 아직 없으면 영문 케밥으로 정하고, 그 이름을 plan 의 `- 브랜치:` 줄에 적습니다.
+`{slug}` 는 APP 브랜치 슬러그와 같게 씁니다 (`feat/app-123/tool-approval` →
+`tool-approval`). APP 브랜치가 아직 없으면 영문 케밥으로 정합니다.
 
-**식별자는 영어만**입니다. 문서 본문은 한글입니다.
+`MOA_PROJECT_BRANCHES=true`이면 spec 경로의 `PRO-N-<이름>` 폴더에서 번호와 접미사를 읽어
+`MOA_PROJECT_BRANCH_PATTERN`의 `{n}`과 `{project}`를 채웁니다. 예를 들어
+`PRO-42-실시간-맥락-관리`는 `pro-42/실시간-맥락-관리`입니다. 프로젝트 이름을 번역하거나
+새 slug를 만들지 않습니다.
+
+APP slug는 영어만 사용하고 프로젝트 브랜치 이름은 docs 프로젝트 폴더를 그대로 따릅니다.
+문서 본문은 한글입니다.
 
 `- 검증:` 줄에는 `MOA_VERIFY` 전문을 그대로 적습니다. 요약하지 않습니다 —
 사람이 그대로 복사해 돌릴 줄입니다.
 
-`- 브랜치:` 의 base 는 이렇게 정합니다.
+plan 머리의 브랜치와 base는 이렇게 정합니다.
 
-| | base |
-|---|---|
-| `MOA_BRANCH_HIERARCHY=true` 이고 부모 이슈가 있음 | 부모 이슈 브랜치 |
-| 그 외 | `MOA_INTEGRATION_BRANCH` |
+| 조건 | APP 브랜치 base | 최종 병합 |
+|---|---|---|
+| `MOA_PROJECT_BRANCHES=true`, `MOA_BRANCH_HIERARCHY=true`, 부모 이슈 있음 | 부모 APP 브랜치 | APP → 부모 APP → PRO는 `MOA_ISSUE_MERGE`, PRO → integration은 `MOA_PROJECT_MERGE` |
+| `MOA_PROJECT_BRANCHES=true`, 그 외 | PRO 브랜치 | APP → PRO는 `MOA_ISSUE_MERGE`, PRO → integration은 `MOA_PROJECT_MERGE` |
+| `MOA_PROJECT_BRANCHES=false`, `MOA_BRANCH_HIERARCHY=true`, 부모 이슈 있음 | 부모 APP 브랜치 | 기존 부모 계층을 따름 |
+| 그 외 | `MOA_INTEGRATION_BRANCH` | 레포 기존 방식 |
+
+server, web, ai의 기본 경로는 `APP 브랜치 → PRO 브랜치 → dev`입니다. APP 브랜치는
+`squash`, PRO 브랜치는 `rebase`로 병합합니다. 병렬 APP는 같은 PRO 브랜치에서 시작하고
+완료될 때마다 그 PRO 브랜치로 합칩니다.
+
+APP를 합치기 전에는 최신 base로 rebase하고 해당 APP 검증을 통과합니다. squash commit에는
+APP 번호를 남깁니다. PRO를 dev에 합치기 전에는 최신 dev로 rebase하고 레포의 전체
+`MOA_VERIFY`를 통과합니다. PR을 쓰는 레포는 `Rebase and merge`, PR을 쓰지 않는 레포는
+target worktree에서 `<플러그인 루트>/scripts/merge-worktree.sh <source-worktree>`로
+마칩니다. PRO 전체를 squash하지 않습니다. 그래야 APP별 squash commit이 dev 기록에도
+각각 남습니다.
 
 **브랜치를 실제로 파지 않습니다.** 그건 구현 단계의 일입니다.
 

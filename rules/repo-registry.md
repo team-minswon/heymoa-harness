@@ -26,6 +26,7 @@ Git remote URL을 먼저 확인합니다. worktree 디렉터리 이름은 브랜
 |---|---|
 | `integrationBranch` | 부모가 없는 이슈 브랜치의 기준 브랜치 |
 | `linearLabel` | 이슈 조회와 생성에 사용할 라벨. `null`이면 라벨을 지정하지 않음 |
+| `projectBranches` | APP 브랜치와 integration branch 사이에 PRO 브랜치를 두는지 여부 |
 | `branchHierarchy` | 하위 이슈 브랜치가 부모 이슈 브랜치를 기준으로 생성되는지 여부 |
 | `usesPullRequests` | `false`이면 PR 없이 `verify`로 완료를 검증함 |
 | `planPath` | plan 문서 저장 경로. `{n}`은 이슈 번호, `{slug}`는 브랜치 슬러그 |
@@ -37,7 +38,16 @@ Git remote URL을 먼저 확인합니다. worktree 디렉터리 이름은 브랜
 
 모든 레포가 공유하는 규칙은 최상위 `convention`에서 관리합니다.
 
-- 브랜치 `{type}/app-{n}/{slug}` — 식별자는 영어만 사용
+- 프로젝트 브랜치 `pro-{n}/{project}` — `project`는 docs의 `PRO-N-<이름>` 폴더 접미사를 그대로 사용
+- APP 브랜치 `{type}/app-{n}/{slug}` — APP slug는 영어만 사용
+- APP 브랜치는 최신 base로 rebase하고 검증한 뒤, 부모 APP 또는 PRO 브랜치에 APP 하나당
+  commit 하나가 남도록 `squash` merge
+- PRO 브랜치는 최신 `integrationBranch`로 rebase하고 전체 검증한 뒤 `rebase` merge. 로컬
+  병합은 integration branch에서 `--ff-only`로 마칩니다. PRO 전체를 squash하지 않아 APP별
+  commit 기록을 유지합니다.
+- 로컬 worktree 병합은 target worktree에서
+  `<플러그인 루트>/scripts/merge-worktree.sh <source-worktree>`로 실행합니다. Git hook은
+  fast-forward를 빠짐없이 막지 못하므로 병합 관문으로 사용하지 않습니다.
 - PR 제목 `[APP-{n}] {title}` — 제목은 명사형으로 작성
 - PR 본문 `Closes APP-{n}`
 - 커밋 제목의 이슈 키 — 선택 사항

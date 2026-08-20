@@ -88,17 +88,21 @@ save_issue(id="APP-125", blockedBy=["APP-124"])
 ## 브랜치 계층
 
 ```bash
+<플러그인 루트>/scripts/repo-context.sh MOA_PROJECT_BRANCHES
 <플러그인 루트>/scripts/repo-context.sh MOA_BRANCH_HIERARCHY
 ```
 
-| | 자식의 base |
+| 조건 | 자식의 base |
 |---|---|
-| `true` | 부모 이슈 브랜치 |
-| `false` | `MOA_INTEGRATION_BRANCH` |
+| `MOA_BRANCH_HIERARCHY=true` | 부모 APP 브랜치 |
+| `MOA_PROJECT_BRANCHES=true` | PRO 브랜치 |
+| 그 외 | `MOA_INTEGRATION_BRANCH` |
 
 **브랜치를 실제로 파지 않습니다** — 구현 단계의 일입니다. 정해진 base 를 각 자식의
-plan `- 브랜치:` 줄에 적습니다. 부모 브랜치가 아직 없으면 "부모 브랜치를 먼저 판다"를
-부모 이슈의 `## 조심할 것` 에 남깁니다.
+plan `- APP 브랜치:` 줄에 적습니다. 부모 브랜치가 아직 없으면 "부모 브랜치를 먼저
+판다"를 부모 이슈의 `## 조심할 것` 에 남깁니다. PRO 브랜치는 docs의 프로젝트 폴더
+접미사로 이름을 정하고, APP는 base로 `squash`, PRO는 integration branch로 `rebase`
+merge합니다.
 
 ## 마지막 두 가지
 

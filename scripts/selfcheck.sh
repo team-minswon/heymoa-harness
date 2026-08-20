@@ -108,6 +108,80 @@ for r in docs heymoa-server heymoa-web heymoa-ai heymoa-infra heymoa-ontology he
   [ "$got" = "$r" ] && ok "$r" || bad "$r → '$got' 로 잡혔습니다"
 done
 
+head_ "개발 레포의 프로젝트 브랜치 계층"
+for r in heymoa-server heymoa-web heymoa-ai; do
+  d="$HOME/Projects/HeyMoa/$r"
+  [ -d "$d" ] || { printf '  ·  %s 는 클론돼 있지 않습니다\n' "$r"; continue; }
+  enabled="$(cd "$d" && "$S/repo-context.sh" MOA_PROJECT_BRANCHES 2>/dev/null)"
+  [ "$enabled" = true ] && ok "$r" || bad "$r 프로젝트 브랜치 계층이 꺼져 있습니다"
+done
+d="$HOME/Projects/HeyMoa/heymoa-server"
+if [ -d "$d" ]; then
+  pattern="$(cd "$d" && "$S/repo-context.sh" MOA_PROJECT_BRANCH_PATTERN 2>/dev/null)"
+  issue_merge="$(cd "$d" && "$S/repo-context.sh" MOA_ISSUE_MERGE 2>/dev/null)"
+  project_merge="$(cd "$d" && "$S/repo-context.sh" MOA_PROJECT_MERGE 2>/dev/null)"
+  [ "$pattern" = 'pro-{n}/{project}' ] && ok "프로젝트 브랜치 패턴" || bad "프로젝트 브랜치 패턴: $pattern"
+  [ "$issue_merge" = squash ] && ok "APP → PRO squash" || bad "APP 병합 방식: $issue_merge"
+  [ "$project_merge" = rebase ] && ok "PRO → dev rebase" || bad "PRO 병합 방식: $project_merge"
+fi
+d="$HOME/Projects/HeyMoa/heymoa-infra"
+if [ -d "$d" ]; then
+  enabled="$(cd "$d" && "$S/repo-context.sh" MOA_PROJECT_BRANCHES 2>/dev/null)"
+  [ "$enabled" = false ] && ok "infra 는 기존 브랜치 유지" || bad "infra 프로젝트 브랜치 계층: $enabled"
+fi
+
+head_ "APP worktree 를 PRO worktree 로 병합"
+merge_tmp="$(mktemp -d)"
+merge_repo="$merge_tmp/repo"
+pro_wt="$merge_tmp/pro"
+app_wt="$merge_tmp/app"
+fake_bin="$merge_tmp/bin"
+verify_log="$merge_tmp/verify.log"
+mkdir -p "$merge_repo" "$fake_bin"
+git -C "$merge_repo" init -q -b dev
+git -C "$merge_repo" config user.name selfcheck
+git -C "$merge_repo" config user.email selfcheck@example.com
+git -C "$merge_repo" remote add origin git@github.com:team-minswon/heymoa-web.git
+printf '%s\n' base >"$merge_repo/base.txt"
+git -C "$merge_repo" add base.txt
+git -C "$merge_repo" commit -qm base
+git -C "$merge_repo" branch pro-42/realtime-context
+git -C "$merge_repo" worktree add -q "$pro_wt" pro-42/realtime-context
+git -C "$merge_repo" branch feat/app-451/realtime-context pro-42/realtime-context
+git -C "$merge_repo" worktree add -q "$app_wt" feat/app-451/realtime-context
+printf '%s\n' change >"$app_wt/change.txt"
+git -C "$app_wt" add change.txt
+git -C "$app_wt" commit -qm change
+printf '%s\n' '#!/usr/bin/env bash' 'printf '\''%s\n'\'' "$*" >>"${MOA_TEST_LOG:?}"' >"$fake_bin/pnpm"
+chmod +x "$fake_bin/pnpm"
+before="$(git -C "$pro_wt" rev-list --count HEAD)"
+if ( cd "$pro_wt" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
+  "$S/merge-worktree.sh" "$app_wt" >/dev/null 2>&1 ); then
+  after="$(git -C "$pro_wt" rev-list --count HEAD)"
+  [ "$after" -eq $((before + 1)) ] && [ -f "$pro_wt/change.txt" ] \
+    && ok "APP를 검증하고 PRO에 commit 하나로 병합" \
+    || bad "APP 병합 결과가 commit 하나가 아닙니다"
+  [ "$(wc -l <"$verify_log" | tr -d ' ')" = 2 ] \
+    && ok "레지스트리 verify 실행" || bad "verify 명령을 전부 실행하지 않았습니다"
+else
+  bad "APP → PRO 병합 명령이 실패했습니다"
+fi
+
+before="$(git -C "$merge_repo" rev-list --count HEAD)"
+if ( cd "$merge_repo" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
+  "$S/merge-worktree.sh" "$pro_wt" >/dev/null 2>&1 ); then
+  after="$(git -C "$merge_repo" rev-list --count HEAD)"
+  [ "$after" -eq $((before + 1)) ] \
+    && [ "$(git -C "$merge_repo" rev-parse HEAD)" = "$(git -C "$pro_wt" rev-parse HEAD)" ] \
+    && ok "PRO를 검증하고 dev에 fast-forward 병합" \
+    || bad "PRO → dev 병합이 commit 기록을 보존하지 않았습니다"
+else
+  bad "PRO → dev 병합 명령이 실패했습니다"
+fi
+git -C "$merge_repo" worktree remove --force "$app_wt" >/dev/null 2>&1
+git -C "$merge_repo" worktree remove --force "$pro_wt" >/dev/null 2>&1
+rm -rf "$merge_tmp"
+
 head_ "등록되지 않은 레포는 exit 3으로 종료한다"
 # 암묵적 기본값이 잘못된 라벨·브랜치를 만들고 Linear에 남는 것을 막습니다
 tmp="$(mktemp -d)"; git -C "$tmp" init -q
@@ -170,9 +244,16 @@ r2="$("$S/docs-read.sh" --sha architecture/ 2>&1 >/dev/null | head -1)"
 head_ "계측"
 mt="$(mktemp -d)"
 claude_transcript="$mt/claude.jsonl"
+claude_cwd="$mt/docs-worktree"
 : >"$claude_transcript"
-base_ctx="$(jq -nc --arg path "$claude_transcript" \
-  '{hook_event_name:"SessionStart",session_id:"claude",transcript_path:$path}' | \
+mkdir -p "$claude_cwd"
+mkdir -p "$mt/workflow"
+printf '%b\n' \
+  'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write' \
+  'codex\told\timplementation\tOLD\t2026-08-18T00:00:00Z\t2026-08-18T00:00:01Z\t1\t1\t1\t0\t0' \
+  >"$mt/workflow/measurements.tsv"
+base_ctx="$(jq -nc --arg path "$claude_transcript" --arg cwd "$claude_cwd" \
+  '{hook_event_name:"SessionStart",session_id:"claude",transcript_path:$path,cwd:$cwd}' | \
   MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-start claude)"
 printf '%s' "$base_ctx" | jq -e '
   .hookSpecificOutput.additionalContext |
@@ -204,16 +285,19 @@ awk -F'\t' '$1=="claude" && $3=="writing-a-prd" && $4=="PRO-TEST" &&
   "$mt/workflow/measurements.tsv" \
   && ok "다음 상태 전환이 이전 Claude 구간을 저장" || bad "Claude 상태 전환이 어긋납니다"
 awk -F'\t' '$1=="claude" && $3=="writing-project-docs" && $4=="PRO-TEST" &&
-  $8==2 && $9==1 && $10==0 && $11==0 {ok=1} END {exit !ok}' \
+  $8==2 && $9==1 && $10==0 && $11==0 && $12==cwd {ok=1} END {exit !ok}' cwd="$claude_cwd" \
   "$mt/workflow/measurements.tsv" \
   && ok "Claude 세션 종료가 마지막 구간을 저장" || bad "Claude 마지막 구간이 어긋납니다"
+awk -F'\t' 'NR==1 && $12=="cwd" {header=1} $2=="old" && $12=="-" {old=1} END {exit !(header&&old)}' \
+  "$mt/workflow/measurements.tsv" \
+  && ok "기존 계측을 보존하고 worktree 경로 열을 추가" || bad "계측 worktree 경로가 없거나 이전 행을 잃었습니다"
 
 codex_transcript="$mt/codex.jsonl"
 printf '%s\n' \
   '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"cached_input_tokens":3,"cache_write_input_tokens":0,"output_tokens":2}}}}' \
   >"$codex_transcript"
-jq -nc --arg path "$codex_transcript" \
-  '{hook_event_name:"SessionStart",session_id:"codex",transcript_path:$path}' | \
+jq -nc --arg path "$codex_transcript" --arg cwd "$claude_cwd" \
+  '{hook_event_name:"SessionStart",session_id:"codex",transcript_path:$path,cwd:$cwd}' | \
   MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-start codex >/dev/null
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
   "$S/transition.sh" start --state implementation --scope APP-TEST >/dev/null
@@ -224,7 +308,7 @@ jq -nc --arg path "$codex_transcript" \
   '{hook_event_name:"SessionEnd",session_id:"codex",transcript_path:$path}' | \
   MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-end codex
 awk -F'\t' '$1=="codex" && $3=="implementation" && $4=="APP-TEST" &&
-  $8==15 && $9==5 && $10==5 && $11==1 {ok=1} END {exit !ok}' \
+  $8==15 && $9==5 && $10==5 && $11==1 && $12==cwd {ok=1} END {exit !ok}' cwd="$claude_cwd" \
   "$mt/workflow/measurements.tsv" \
   && ok "Codex 상태 계측 한 행 저장" || bad "Codex 상태 계측이 어긋납니다"
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
