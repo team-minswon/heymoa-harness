@@ -5,7 +5,8 @@
 ## 저장·양식·동기화
 
 - **저장**: 현재 코드 레포의 `MOA_PLAN_PATH`입니다. 실제 경로는
-  `repo-context.sh MOA_PLAN_PATH`로 받고 `{n}`과 `{slug}`만 치환합니다.
+  `repo-context.sh MOA_PLAN_PATH`로 받고 `{n}`과 `{slug}`만 치환합니다. `plan.md` 외의
+  보조 문서는 같은 이슈 폴더의 `docs/` 아래에 둡니다.
 - **양식**: `<플러그인 루트>/skills/writing-a-plan/references/plan.md`를 그대로
   씁니다. 같은 APP와 slug의 plan이 있으면 새 파일을 만들지 않고 그 파일을 고칩니다.
 - **동기화**: docs에서 읽은 spec의 ref·경로·SHA, Linear 이슈 번호, 레지스트리의
@@ -77,6 +78,18 @@ plan은 spec을 현재 레포의 구현 계획으로 구체화합니다. 그대�
 
 `{slug}` 는 APP 브랜치 슬러그와 같게 씁니다 (`feat/app-123/tool-approval` →
 `tool-approval`). APP 브랜치가 아직 없으면 영문 케밥으로 정합니다.
+
+구현 순서나 파일 경계를 글만으로 이해하기 어려울 때만 `<plan 폴더>/docs/`를 만들고
+보조 산출물을 더합니다.
+
+- 저장·관계 구현을 그림으로 보는 편이 빠르면 `docs/domain-erd.md`에 변경 범위만 Mermaid
+  `erDiagram`으로 그립니다.
+- API·이벤트 구현의 필드 매핑, 오류 처리, 호환성 또는 발행·구독 경계를 실제 스키마로
+  확인해야 하면 `docs/openapi.yaml` 또는 `docs/asyncapi.yaml`을 작성합니다.
+- spec의 보조 문서를 가리키는 것으로 충분하면 복사하지 않습니다.
+- 이 문서를 쓰려면 spec에 없는 설계 결정이 필요할 경우 plan 작성을 멈추고 spec을 먼저
+  수정합니다.
+- 레포에 기존 Mermaid·OpenAPI·AsyncAPI 검증 명령이 있으면 해당 산출물에 실행합니다.
 
 `MOA_PROJECT_BRANCHES=true`이면 spec 경로의 `PRO-N-<이름>` 폴더에서 번호와 접미사를 읽어
 `MOA_PROJECT_BRANCH_PATTERN`의 `{n}`과 `{project}`를 채웁니다. 예를 들어
