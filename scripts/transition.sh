@@ -9,12 +9,12 @@ store="${MOA_WORKFLOW_DIR:-${MOA_METRICS_DIR:-$HOME/.heymoa}/workflow}"
 
 die() { printf '%s\n' "$2" >&2; exit "$1"; }
 command -v jq >/dev/null 2>&1 || die 2 "jq 가 필요합니다."
+command -v openssl >/dev/null 2>&1 || die 2 "openssl 이 필요합니다."
 
 run_key() {
   local raw
-  raw="${MOA_WORKFLOW_KEY:-${TMUX_PANE:-${WEZTERM_PANE:-}}}"
+  raw="${MOA_WORKFLOW_KEY:-}"
   [ -n "$raw" ] || raw="cwd-$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
-  raw="${raw#%}"
   printf '%s' "$raw" | tr -c 'A-Za-z0-9._-' '_'
 }
 
@@ -22,7 +22,9 @@ dir="$store/$(run_key)"
 session="$dir/session.json"
 active="$dir/active.json"
 measurements="$store/measurements.tsv"
-measurements_header=$'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write'
+legacy_measurements_header=$'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write'
+cwd_measurements_header="$legacy_measurements_header"$'\tcwd'
+measurements_header=$'interval_id\t'"$cwd_measurements_header"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -38,16 +40,26 @@ ensure_measurements() {
   local first tmp
   mkdir -p "$store" || die 2 "workflow 저장 폴더를 만들 수 없습니다: $store"
   if [ ! -e "$measurements" ]; then
-    printf '%s\tcwd\n' "$measurements_header" >"$measurements"
+    printf '%s\n' "$measurements_header" >"$measurements"
     return
   fi
   IFS= read -r first <"$measurements" || die 2 "workflow 계측 파일을 읽을 수 없습니다: $measurements"
-  [ "$first" != "$measurements_header" ] || {
+  [ "$first" != "$measurements_header" ] || return
+  if [ "$first" = "$legacy_measurements_header" ]; then
     tmp="$(mktemp "$store/.measurements.XXXXXX")" || die 2 "임시 계측 파일을 만들 수 없습니다."
-    awk -F'\t' -v OFS='\t' 'NR==1 {print $0,"cwd"; next} {print $0,"-"}' \
+    awk -F'\t' -v OFS='\t' 'NR==1 {print "interval_id",$0,"cwd"; next} {print "-",$0,"-"}' \
       "$measurements" >"$tmp" || die 2 "기존 workflow 계측을 변환하지 못했습니다."
     mv "$tmp" "$measurements" || die 2 "workflow 계측 형식을 갱신하지 못했습니다."
-  }
+    return
+  fi
+  if [ "$first" = "$cwd_measurements_header" ]; then
+    tmp="$(mktemp "$store/.measurements.XXXXXX")" || die 2 "임시 계측 파일을 만들 수 없습니다."
+    awk -F'\t' -v OFS='\t' 'NR==1 {print "interval_id",$0; next} {print "-",$0}' \
+      "$measurements" >"$tmp" || die 2 "기존 workflow 계측을 변환하지 못했습니다."
+    mv "$tmp" "$measurements" || die 2 "workflow 계측 형식을 갱신하지 못했습니다."
+    return
+  fi
+  die 2 "알 수 없는 workflow 계측 형식입니다: $measurements"
 }
 
 valid_state() {
@@ -82,7 +94,7 @@ usage_for() {
 }
 
 close_active() {
-  local status runtime session_id transcript cwd state scope started started_epoch
+  local status interval_id runtime session_id transcript cwd state scope started started_epoch
   local baseline current input output cached cache_write seconds ended
   [ -r "$active" ] || return 0
   status="$(jq -r '.status // ""' "$active")"
@@ -97,6 +109,7 @@ close_active() {
     return 0
   fi
 
+  interval_id="$(jq -r '.intervalId // "-"' "$active")"
   runtime="$(jq -r '.runtime // "unknown"' "$active")"
   session_id="$(jq -r '.sessionId // "-"' "$active")"
   transcript="$(jq -r '.transcriptPath // "-"' "$active")"
@@ -118,8 +131,8 @@ close_active() {
   seconds=$(( $(date +%s) - started_epoch ))
 
   ensure_measurements
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$runtime" "$session_id" "$state" "$scope" "$started" "$ended" "$seconds" \
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$interval_id" "$runtime" "$session_id" "$state" "$scope" "$started" "$ended" "$seconds" \
     "$input" "$output" "$cached" "$cache_write" "$cwd" >>"$measurements"
 
   jq --arg at "$ended" '.status="closed" | .endedAt=$at' "$active" | atomic_json "$active"
@@ -191,11 +204,12 @@ start)
   fi
   usage="$(usage_for "$runtime" "$transcript")"; [ -n "$usage" ] || usage=$'0\t0\t0\t0'
   IFS=$'\t' read -r input output cached cache_write <<<"$usage"
-  jq -n --arg state "$state" --arg scope "$scope" --arg at "$(now)" \
+  interval_id="$(openssl rand -hex 16)" || die 2 "interval ID를 만들지 못했습니다."
+  jq -n --arg intervalId "$interval_id" --arg state "$state" --arg scope "$scope" --arg at "$(now)" \
     --arg runtime "$runtime" --arg sessionId "$session_id" --arg transcriptPath "$transcript" --arg cwd "$cwd" \
     --argjson epoch "$(date +%s)" --argjson input "${input:-0}" --argjson output "${output:-0}" \
     --argjson cached "${cached:-0}" --argjson cacheWrite "${cache_write:-0}" \
-    '{version:1,status:"working",state:$state,scope:$scope,startedAt:$at,startedAtEpoch:$epoch,
+    '{version:1,status:"working",intervalId:$intervalId,state:$state,scope:$scope,startedAt:$at,startedAtEpoch:$epoch,
       runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,
       baseline:{input:$input,output:$output,cached:$cached,cacheWrite:$cacheWrite}}' \
     | atomic_json "$active"

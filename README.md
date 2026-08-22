@@ -110,11 +110,12 @@ Claude와 Codex는 서로 다른 hook 파일을 사용하지만 [transition.sh](
 ```
 
 ```text
-runtime  session  state  scope  started_at  ended_at  seconds  input  output  cached  cache_write  cwd
+interval_id  runtime  session  state  scope  started_at  ended_at  seconds  input  output  cached  cache_write  cwd
 ```
 
-`cwd`로 어느 레포·worktree에서 실행한 구간인지 구분합니다. 이전 11열 TSV는 처음 읽거나
-새 구간을 저장할 때 보존한 채 `cwd=-`로 변환합니다.
+`interval_id`는 상태 전이마다 `openssl`로 만든 128비트 식별자입니다. `cwd`로 어느
+레포·worktree에서 실행한 구간인지 구분합니다. 이전 11열·12열 TSV는 처음 읽거나 새 구간을
+저장할 때 보존한 채 `interval_id=-`, 누락된 `cwd=-`로 변환합니다.
 
 완료율, 인계율, 산출물 완료 조건, skill·rule 사용 빈도는 기록하지 않습니다.
 

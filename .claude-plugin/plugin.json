@@ -1,7 +1,7 @@
 {
   "name": "moa",
   "displayName": "HeyMoa 공통 하네스",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "HeyMoa 팀의 기획·합의 문서 파이프라인과 개발 계측. PRD → 프로젝트 → 이슈 → spec → plan을 표준 양식으로 연결하고 이슈별 시간·토큰을 잰다",
   "author": {
     "name": "team-minswon",

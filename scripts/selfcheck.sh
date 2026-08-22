@@ -97,6 +97,14 @@ jq -e '.hooks == "./hooks/codex-hooks.json"' "$here/.codex-plugin/plugin.json" >
 # 그 파일에 Codex hook 을 두면 Claude 세션 종료마다 ${PLUGIN_ROOT} 가 빈 값으로 전개되어 실패했다.
 [ ! -e "$here/hooks/hooks.json" ] \
   && ok "기본 탐색 경로 hooks/hooks.json 없음" || bad "hooks/hooks.json 이 있으면 Claude 가 Codex hook 까지 실행합니다"
+workflow_tmp="$(mktemp -d)"
+workflow_from_tmux="$(cd "$here" && TMUX_PANE=%1 WEZTERM_PANE=1 MOA_WORKFLOW_DIR="$workflow_tmp" \
+  "$S/transition.sh" status | sed -n 's/^workflow: //p')"
+workflow_from_wezterm="$(cd "$here" && TMUX_PANE=%2 WEZTERM_PANE=2 MOA_WORKFLOW_DIR="$workflow_tmp" \
+  "$S/transition.sh" status | sed -n 's/^workflow: //p')"
+[ "$workflow_from_tmux" = "$workflow_from_wezterm" ] \
+  && ok "workflow 경로는 터미널 환경과 무관" || bad "workflow 경로가 tmux·WezTerm 환경에 의존합니다"
+rm -rf "$workflow_tmp"
 grep -q 'mcp__plugin_linear_linear__\*' "$here/commands/project.md" \
   && ok "Linear 발행 명령은 Linear MCP를 허용" || bad "project 명령에 Linear MCP 권한이 없습니다"
 
@@ -280,17 +288,33 @@ printf '%s\n' \
 jq -nc --arg path "$claude_transcript" \
   '{hook_event_name:"SessionEnd",session_id:"claude",transcript_path:$path}' | \
   MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-end claude
-awk -F'\t' '$1=="claude" && $3=="writing-a-prd" && $4=="PRO-TEST" &&
-  $8==15 && $9==3 && $10==3 && $11==4 {ok=1} END {exit !ok}' \
+awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="claude" && $4=="writing-a-prd" && $5=="PRO-TEST" &&
+  $9==15 && $10==3 && $11==3 && $12==4 {ok=1} END {exit !ok}' \
   "$mt/workflow/measurements.tsv" \
   && ok "다음 상태 전환이 이전 Claude 구간을 저장" || bad "Claude 상태 전환이 어긋납니다"
-awk -F'\t' '$1=="claude" && $3=="writing-project-docs" && $4=="PRO-TEST" &&
-  $8==2 && $9==1 && $10==0 && $11==0 && $12==cwd {ok=1} END {exit !ok}' cwd="$claude_cwd" \
+awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="claude" && $4=="writing-project-docs" && $5=="PRO-TEST" &&
+  $9==2 && $10==1 && $11==0 && $12==0 && $13==cwd {ok=1} END {exit !ok}' cwd="$claude_cwd" \
   "$mt/workflow/measurements.tsv" \
   && ok "Claude 세션 종료가 마지막 구간을 저장" || bad "Claude 마지막 구간이 어긋납니다"
-awk -F'\t' 'NR==1 && $12=="cwd" {header=1} $2=="old" && $12=="-" {old=1} END {exit !(header&&old)}' \
+awk -F'\t' 'NR==1 && $1=="interval_id" && $13=="cwd" {header=1}
+  $1=="-" && $3=="old" && $13=="-" {old=1} END {exit !(header&&old)}' \
   "$mt/workflow/measurements.tsv" \
-  && ok "기존 계측을 보존하고 worktree 경로 열을 추가" || bad "계측 worktree 경로가 없거나 이전 행을 잃었습니다"
+  && ok "기존 계측을 보존하고 interval ID·worktree 경로 열을 추가" \
+  || bad "계측 interval ID·worktree 경로가 없거나 이전 행을 잃었습니다"
+mkdir -p "$mt/current-workflow"
+printf '%b\n' \
+  'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write\tcwd' \
+  'codex\tcurrent\ttesting\tAPP-OLD\t2026-08-18T00:00:00Z\t2026-08-18T00:00:01Z\t1\t1\t1\t0\t0\t/tmp/old-worktree' \
+  >"$mt/current-workflow/measurements.tsv"
+MOA_WORKFLOW_DIR="$mt/current-workflow" MOA_WORKFLOW_KEY=current \
+  "$S/transition.sh" metrics >/dev/null
+awk -F'\t' 'NR==1 && $1=="interval_id" && $13=="cwd" {header=1}
+  $1=="-" && $3=="current" && $13=="/tmp/old-worktree" {old=1} END {exit !(header&&old)}' \
+  "$mt/current-workflow/measurements.tsv" \
+  && ok "현재 12열 계측을 interval ID 형식으로 변환" || bad "현재 12열 계측 변환이 어긋납니다"
+awk -F'\t' '$2=="claude" {if (++seen[$1] > 1) duplicate=1; count++}
+  END {exit !(count==2 && !duplicate)}' "$mt/workflow/measurements.tsv" \
+  && ok "상태 전이마다 다른 interval ID 생성" || bad "interval ID가 없거나 중복됐습니다"
 
 codex_transcript="$mt/codex.jsonl"
 printf '%s\n' \
@@ -307,8 +331,8 @@ printf '%s\n' \
 jq -nc --arg path "$codex_transcript" \
   '{hook_event_name:"SessionEnd",session_id:"codex",transcript_path:$path}' | \
   MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-end codex
-awk -F'\t' '$1=="codex" && $3=="implementation" && $4=="APP-TEST" &&
-  $8==15 && $9==5 && $10==5 && $11==1 && $12==cwd {ok=1} END {exit !ok}' cwd="$claude_cwd" \
+awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="codex" && $4=="implementation" && $5=="APP-TEST" &&
+  $9==15 && $10==5 && $11==5 && $12==1 && $13==cwd {ok=1} END {exit !ok}' cwd="$claude_cwd" \
   "$mt/workflow/measurements.tsv" \
   && ok "Codex 상태 계측 한 행 저장" || bad "Codex 상태 계측이 어긋납니다"
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
@@ -328,7 +352,7 @@ printf '%s' "$legacy_ctx" | jq -e '.hookSpecificOutput.hookEventName == "Session
 jq -e '.status == "closed" and .closedReason == "legacy-schema"' \
   "$mt/workflow/legacy/active.json" >/dev/null 2>&1 \
   && ok "옛 상태 파일을 계측 없이 닫음" || bad "옛 상태 파일을 닫지 못했습니다"
-awk -F'\t' '$2=="legacy" {found=1} END {exit found}' "$mt/workflow/measurements.tsv" \
+awk -F'\t' '$3=="legacy" {found=1} END {exit found}' "$mt/workflow/measurements.tsv" \
   && ok "옛 상태 파일이 계측을 오염시키지 않음" || bad "옛 상태 파일이 계측에 섞였습니다"
 
 rm -rf "$mt"
