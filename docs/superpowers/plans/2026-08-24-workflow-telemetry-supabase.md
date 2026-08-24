@@ -183,6 +183,25 @@ Expected: `❌ spool 파일이 비었습니다`
 # 이 파일의 함수는 어떤 경우에도 0 이 아닌 값으로 끝나지 않습니다.
 
 spool_file="$store/spool.jsonl"
+sent_file="$store/sent.jsonl"
+
+# 경로 헬퍼는 계측 저장 경로 전용이라 이 모듈에 둡니다. transition.sh 가 source 하므로
+# 기존 호출부는 그대로 동작합니다. transition.sh 에 있던 두 정의는 지웁니다.
+portable_path() {
+  case "$1" in
+    "$HOME") printf '%s' '$HOME' ;;
+    "$HOME"/*) printf '%s/%s' '$HOME' "${1#"$HOME"/}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+resolve_path() {
+  case "$1" in
+    '$HOME') printf '%s' "$HOME" ;;
+    '$HOME/'*) printf '%s/%s' "$HOME" "${1#\$HOME/}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 
 spool_append() {
   local table="$1" row="$2" tmp
@@ -200,9 +219,12 @@ spool_rows() {
   return 0
 }
 
+# 보낸 행은 지우지 않고 sent.jsonl 로 옮깁니다. 지우면 전송에 성공한 순간
+# metrics 가 빈 결과를 냅니다.
 spool_drop() {
   local table="$1" tmp
   [ -r "$spool_file" ] || return 0
+  jq -c --arg t "$table" 'select(.table == $t)' "$spool_file" >>"$sent_file" 2>/dev/null
   tmp="$(mktemp "$store/.spool.XXXXXX")" || return 0
   jq -c --arg t "$table" 'select(.table != $t)' "$spool_file" >"$tmp" 2>/dev/null \
     || { rm -f "$tmp"; return 0; }
@@ -219,6 +241,8 @@ spool_drop() {
 # shellcheck source=./telemetry.sh
 . "$here/scripts/telemetry.sh"
 ```
+
+그리고 `transition.sh` 에 있던 `portable_path()` 와 `resolve_path()` 정의 **둘을 지웁니다.** `telemetry.sh` 로 옮겼고 source 가 먼저 일어나므로 호출부는 그대로 동작합니다. 지우지 않으면 같은 이름이 두 번 정의됩니다.
 
 `close_active()` 안에서 `measurements` 에 `printf` 로 append 하던 블록(`ensure_measurements` 호출과 그 다음 `printf ... >>"$measurements"`)을 다음으로 바꿉니다.
 
@@ -250,10 +274,12 @@ spool_drop() {
 
 ```bash
 metrics)
-  [ -r "$spool_file" ] || die 5 "저장된 상태 계측이 없습니다: $spool_file"
-  jq -r 'select(.table == "interval") | .row
-    | [.state, .scope, .seconds, .input, .output, .started_at] | @tsv' "$spool_file" \
-    | column -t -s$'\t'
+  [ -r "$spool_file" ] || [ -r "$sent_file" ] \
+    || die 5 "저장된 상태 계측이 없습니다: $spool_file"
+  cat "$sent_file" "$spool_file" 2>/dev/null \
+    | jq -r 'select(.table == "interval") | .row
+        | [.state, .scope, .seconds, .input, .output, .started_at] | @tsv' \
+    | sort -k6 | column -t -s$'\t'
   ;;
 ```
 
@@ -285,7 +311,7 @@ spool_append session "$(jq -nc \
     harness_rev:$harness_rev,runtime_version:$runtime_version}')"
 ```
 
-`load_credentials` 는 Task 3에서 들어오며 `MOA_ACTOR` 를 설정합니다. `actor_of()` 가 그 값을 먼저 봅니다.
+`load_credentials` 는 Task 3에서 들어오며 `MOA_ACTOR` 를 설정합니다. **`hook-start` 는 `session` 행을 만들기 전에 `load_credentials` 를 먼저 불러야 합니다.** Task 3의 `push_spool` 이 그것을 부르지만 그 시점은 이 행을 만든 뒤라, 순서를 잡지 않으면 자격증명 파일의 `MOA_ACTOR` 가 늘 무시되고 `git config user.email` 로만 떨어집니다. Task 3에서 `load_credentials` 가 생기면 `hook-start` 첫머리에 한 줄을 넣습니다. Task 2 시점에는 그 함수가 없으므로 `command -v load_credentials >/dev/null 2>&1 && load_credentials` 로 방어합니다.
 
 - [ ] **Step 6: `hook-end` 가 `session` 행을 닫는다**
 
