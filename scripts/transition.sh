@@ -141,6 +141,9 @@ close_active() {
   ended="$(now)"
   seconds=$(( $(date +%s) - started_epoch ))
   seq="$(jq -r '.seq // 0' "$active")"
+  IFS=$'\t' read -r i_model i_effort i_denials i_hookerr i_enrich < <(
+    enrich_interval "$runtime" "$transcript" "$started" "$ended")
+  skill_rows "$runtime" "$transcript" "$started" "$ended" "$interval_id"
 
   spool_append interval "$(jq -nc \
     --arg interval_id "$interval_id" --arg session_id "$session_id" \
@@ -150,10 +153,13 @@ close_active() {
     --argjson input "$input" --argjson output "$output" \
     --argjson cached "$cached" --argjson cache_write "$cache_write" \
     --argjson seq "$seq" --arg outcome "$outcome" \
+    --arg model "$i_model" --arg effort "$i_effort" --arg enrichment "$i_enrich" \
+    --argjson denials "${i_denials:-0}" --argjson hook_errors "${i_hookerr:-0}" \
     '{interval_id:$interval_id,session_id:$session_id,schema_version:$schema_version,
       state:$state,scope:$scope,started_at:$started_at,ended_at:$ended_at,
       seconds:$seconds,input:$input,output:$output,cached:$cached,cache_write:$cache_write,
-      seq:$seq,outcome:$outcome}')"
+      seq:$seq,outcome:$outcome,model:$model,effort:$effort,enrichment:$enrichment,
+      denials:$denials,hook_errors:$hook_errors}')"
 
   jq --arg at "$ended" '.status="closed" | .endedAt=$at' "$active" | atomic_json "$active"
 }

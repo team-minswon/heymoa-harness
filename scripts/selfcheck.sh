@@ -362,6 +362,12 @@ jq -e 'select(.table == "interval") | .row.outcome | . == "transitioned" or . ==
   && ok "구간에 outcome 이 실린다" || bad "outcome 이 없습니다"
 jq -e 'select(.table == "interval") | .row.seq | type == "number"' "$sp" >/dev/null 2>&1 \
   && ok "구간에 seq 가 실린다" || bad "seq 가 없습니다"
+jq -e 'select(.table == "interval") | .row
+  | (.enrichment | type == "string")
+    and (.denials | type == "number") and (.hook_errors | type == "number")' \
+  "$sp" >/dev/null 2>&1 \
+  && ok "구간에 transcript 부가 추출 상태가 실린다" \
+  || bad "구간에 transcript 부가 추출 필드가 없습니다"
 
 head_ "자격증명이 없으면 전송을 건너뛴다"
 before="$(wc -l <"$mt/workflow/spool.jsonl" 2>/dev/null || printf 0)"
@@ -458,6 +464,50 @@ jq -e 'select(.table == "interval_subagent") | .row
   "$sub_dir/spool.jsonl" >/dev/null 2>&1 \
   && ok "서브에이전트가 부모 interval 에 매달린다" \
   || bad "서브에이전트에 부모 interval_id 가 없습니다"
+
+head_ "부가 추출"
+et="$mt/enrich"; mkdir -p "$et"
+cat >"$et/tx.jsonl" <<'FIXTURE'
+{"type":"summary","summary":"타임스탬프 없는 메타 레코드. 창에 들어오면 안 된다"}
+{"timestamp":"2026-08-24T00:00:00.500Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
+{"timestamp":"2026-08-24T00:00:02.100Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
+{"timestamp":"2026-08-24T00:00:03.900Z","toolDenialKind":"user-rejected"}
+{"timestamp":"2026-08-24T00:00:59.000Z","attributionSkill":"moa:should-not-appear","attributionPlugin":"moa","effort":"low","message":{"model":"other-model","usage":{"input_tokens":9,"output_tokens":9,"cache_read_input_tokens":9,"cache_creation_input_tokens":9}}}
+FIXTURE
+out="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  enrich_interval claude "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+printf '%s\n' "$out" | awk -F'\t' '
+  BEGIN {found=0}
+  $1=="claude-opus-5" && $2=="high" && $3==1 && $5=="ok" {found=1}
+  END {exit !found}' \
+  && ok "model·effort·denials 를 뽑고 enrichment 가 ok 다" \
+  || bad "부가 추출 결과가 다릅니다: $out"
+MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  skill_rows claude "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z iv-1'
+jq -e 'select(.table == "interval_skill") | .row
+  | .skill == "moa:writing-a-plan" and .turns == 2' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "시작 경계와 같은 초의 밀리초 줄이 창에 들어온다" \
+  || bad "창이 1초 밀렸습니다 — 경계 줄을 놓쳤습니다"
+jq -e 'select(.table == "interval_skill") | .row | .skill == "moa:should-not-appear"' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && bad "창 밖의 줄이 들어왔습니다" \
+  || ok "창 밖의 줄은 빠진다"
+miss="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  enrich_interval claude "'"$et"'/none.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+printf '%s\n' "$miss" | awk -F'\t' 'BEGIN {found=0} $5=="failed" {found=1} END {exit !found}' \
+  && ok "transcript 가 없으면 enrichment 가 failed 다" \
+  || bad "없는 transcript 에서 failed 로 표시되지 않았습니다: $miss"
+codex_out="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  enrich_interval codex "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+printf '%s\n' "$codex_out" | awk -F'\t' '
+  BEGIN {found=0} $5=="none" || $5=="partial" {found=1} END {exit !found}' \
+  && ok "Codex 는 none 또는 partial 로 구분된다" \
+  || bad "Codex 판정이 잘못됐습니다: $codex_out"
 
 jq -e 'select(.table == "session") | .row.ended_at | type == "string"' "$sp" >/dev/null 2>&1 \
   && ok "hook-end 가 session 을 닫는다" \

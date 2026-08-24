@@ -23,6 +23,64 @@ resolve_path() {
   esac
 }
 
+enrich_interval() {
+  local runtime="$1" tx="$2" from="$3" to="$4"
+  local model effort denials hook_errors
+  tx="$(resolve_path "$tx")"
+  if [ "$tx" = "-" ] || [ ! -r "$tx" ]; then
+    printf -- '-\t-\t0\t0\tfailed\n'; return 0
+  fi
+  if [ "$runtime" = codex ]; then
+    model="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+      'select(.type=="turn_context")
+       | select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+       | .payload.model // empty' "$tx" 2>/dev/null | tail -1)"
+    effort="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+      'select(.type=="turn_context")
+       | select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+       | .payload.effort // empty' "$tx" 2>/dev/null | tail -1)"
+    printf '%s\t%s\t0\t0\tnone\n' "${model:--}" "${effort:--}"
+    return 0
+  fi
+  model="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | .message.model // empty' "$tx" 2>/dev/null | tail -1)"
+  effort="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | .effort // empty' "$tx" 2>/dev/null | tail -1)"
+  denials="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select(.toolDenialKind) | 1' "$tx" 2>/dev/null | wc -l | tr -d ' ')"
+  hook_errors="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select((.hookErrors // 0) != 0) | 1' "$tx" 2>/dev/null | wc -l | tr -d ' ')"
+  if [ -n "$model" ] && [ -n "$effort" ]; then
+    printf '%s\t%s\t%s\t%s\tok\n' "$model" "$effort" "${denials:-0}" "${hook_errors:-0}"
+  else
+    printf '%s\t%s\t%s\t%s\tpartial\n' "${model:--}" "${effort:--}" "${denials:-0}" "${hook_errors:-0}"
+  fi
+  return 0
+}
+
+skill_rows() {
+  local runtime="$1" tx="$2" from="$3" to="$4" iid="$5"
+  [ "$runtime" = claude ] || return 0
+  tx="$(resolve_path "$tx")"
+  [ "$tx" != "-" ] && [ -r "$tx" ] || return 0
+  jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select(.attributionSkill)
+     | [.attributionSkill, (.attributionPlugin // "-")] | @tsv' "$tx" 2>/dev/null \
+    | sort | uniq -c | while read -r turns skill plugin; do
+        [ -n "$skill" ] || continue
+        spool_append interval_skill "$(jq -nc \
+          --arg interval_id "$iid" --arg skill "$skill" --arg plugin "$plugin" \
+          --argjson turns "$turns" \
+          '{interval_id:$interval_id,skill:$skill,plugin:$plugin,turns:$turns}')"
+      done
+  return 0
+}
+
 spool_append() {
   local table="$1" row="$2" tmp
   mkdir -p "$store" 2>/dev/null || return 0
