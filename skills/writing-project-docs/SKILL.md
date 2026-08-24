@@ -1,5 +1,6 @@
 ---
 name: writing-project-docs
+state: writing-project-docs
 description: Use after a HeyMoa PRD checkpoint to separate project-wide architecture, contracts, data, operations, or QA material from an oversized prd.md. Creates only the selected documents under the project docs folder and checkpoints the same docs branch before issue drafts are written.
 ---
 

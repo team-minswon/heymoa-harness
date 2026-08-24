@@ -1,5 +1,6 @@
 ---
 name: decomposing-issues
+state: decomposing-issues
 description: Use when a HeyMoa Linear issue (APP-nnn) is too large for one PR, spans more than one repo, or mixes unrelated work. Creates sub-issues with repo labels, blocking order, and branch bases. Also use when asked to split or break down an issue.
 ---
 

@@ -43,6 +43,23 @@ for f in "$here"/skills/*/SKILL.md; do
     || bad "skills/$b — references/flow.md 가 없습니다"
 done
 [ $fail -eq 0 ] && ok "스킬 프론트매터 $(ls -d "$here"/skills/*/ | wc -l | tr -d ' ')개"
+head_ "skill 의 state 선언"
+missing=""
+wrong=""
+for sk in "$here"/skills/*/SKILL.md; do
+  name="$(basename "$(dirname "$sk")")"
+  declared="$(awk '/^---$/{c++; next} c==1 && /^state:[[:space:]]*/{
+    sub(/^state:[[:space:]]*/,""); print; exit
+  }' "$sk")"
+  [ -n "$declared" ] || missing="$missing $name"
+  [ -z "$declared" ] || [ "$declared" = "$name" ] || wrong="$wrong $name=$declared"
+done
+[ -z "$missing" ] \
+  && ok "모든 skill 이 state 를 선언한다" \
+  || bad "state 선언이 없는 skill:$missing"
+[ -z "$wrong" ] \
+  && ok "skill state 가 디렉터리 이름과 일치한다" \
+  || bad "디렉터리 이름과 다른 skill state:$wrong"
 for f in "$here"/commands/*.md; do
   head -1 "$f" | grep -q '^---$' || bad "commands/$(basename "$f") — 프론트매터가 없습니다"
 done

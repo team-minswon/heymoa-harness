@@ -1,5 +1,6 @@
 ---
 name: writing-a-spec
+state: writing-a-spec
 description: Use when a HeyMoa Linear issue (APP-nnn) is decided but its design is unresolved. Confirms design decisions, writes spec.md at projects/PRO-N/spec/APP-nnn/ through a dedicated docs worktree, and opens a PR. Use after picking up an issue and before writing a plan.
 ---
 

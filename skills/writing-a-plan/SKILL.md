@@ -1,5 +1,6 @@
 ---
 name: writing-a-plan
+state: writing-a-plan
 description: Use when a HeyMoa issue has a spec in the docs repo and needs an implementation plan in the working repo. Reviews the spec against contracts and code, then writes docs/issues/APP-nnn-slug/plan.md. Use after writing-a-spec and before implementation. Refuses to run without a spec.
 ---
 

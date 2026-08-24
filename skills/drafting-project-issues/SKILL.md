@@ -1,5 +1,6 @@
 ---
 name: drafting-project-issues
+state: drafting-project-issues
 description: Use after a HeyMoa PRD and its selected project-wide documents are checkpointed. Drafts repo-scoped implementation issues with stable PRO-N-Ixx identifiers, writes a Mermaid dependency map under the project docs folder, and opens the docs branch as a review PR without creating anything in Linear.
 ---
 

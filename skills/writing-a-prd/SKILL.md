@@ -1,5 +1,6 @@
 ---
 name: writing-a-prd
+state: writing-a-prd
 description: Use after product decisions for a HeyMoa capability are confirmed. Reads current product and project conventions, writes the PRO-N project prd.md on a dedicated docs branch, checkpoints it, and hands the next session to project-wide documents. Use before issue drafts, review PRs, and Linear publication.
 ---
 

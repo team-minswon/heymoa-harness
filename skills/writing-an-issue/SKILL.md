@@ -1,5 +1,6 @@
 ---
 name: writing-an-issue
+state: writing-an-issue
 description: Use internally whenever a HeyMoa Linear issue or sub-issue must be created or updated — applies the shared title, body, field, deduplication, and source-of-truth contract. Called by opening-a-project and decomposing-issues rather than used as a standalone workflow.
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: opening-a-project
+state: opening-a-project
 description: Use when a reviewed HeyMoa project bundle containing a PRD, project documents, and PRO-N-Ixx issue drafts is merged to docs origin/main. Previews and, only after explicit user approval, publishes a Linear project and issues, verifies relationships, and opens a docs PR that maps draft IDs to APP numbers.
 ---
 
