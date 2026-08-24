@@ -382,7 +382,44 @@ migrate_measurements_once() {
 }
 ```
 
-- [ ] **Step 9: 검사가 통과하는지 확인한다**
+- [ ] **Step 9: `measurements.tsv` 에 걸린 기존 단언 여덟을 옮긴다**
+
+`scripts/selfcheck.sh` 의 기존 검사 여덟이 `$mt/workflow/measurements.tsv` 를 `awk -F'\t'` 로 읽습니다. 이 Task 가 그 파일을 없애므로 **여덟 개가 전부 깨집니다.** 지우지 말고 같은 행위를 `spool.jsonl` 에 대해 단언하도록 옮깁니다. 이 검사들은 실제로 났던 오류를 재현하는 것이라 검증력을 잃으면 안 됩니다.
+
+TSV 열 번호 대응: `1 interval_id · 2 runtime · 3 session · 4 state · 5 scope · 6 started_at · 7 ended_at · 8 seconds · 9 input · 10 output · 11 cached · 12 cache_write · 13 cwd`.
+
+| 기존 `ok` 문구 | 옮긴 뒤 무엇을 단언하나 |
+| --- | --- |
+| 다음 상태 전환이 이전 Claude 구간을 저장 | spool 의 `interval` 행에 `session_id=="claude"`, `state=="writing-a-prd"`, `scope=="PRO-TEST"`, `input==15`, `output==3`, `cached==3`, `cache_write==4`, `interval_id` 가 32자리 hex |
+| Claude 세션 종료가 마지막 구간을 저장 | 같은 형태로 `state=="writing-project-docs"`, `input==2`, `output==1`, `cached==0`, `cache_write==0` |
+| 기존 계측을 보존하고 interval ID·worktree 경로 열을 추가 | `migrate_measurements_once` 가 옛 TSV 행(`session=="old"`)을 spool 로 옮기고 원본을 `measurements.tsv.migrated` 로 남긴다 |
+| 현재 12열 계측을 interval ID 형식으로 변환 | 12열 TSV(`session=="current"`)도 같은 경로로 이관된다 |
+| 상태 전이마다 다른 interval ID 생성 | `session_id=="claude"` 인 `interval` 행이 둘이고 `interval_id` 가 서로 다르다 |
+| Codex 상태 계측 한 행 저장 | `session_id=="codex"`, `state=="implementation"`, `scope=="APP-TEST"`, `input==15`, `output==5`, `cached==5`, `cache_write==1` |
+| 저장된 상태 계측 조회 | `transition.sh metrics` 출력에 `implementation` 이 있다 (변경 없음 — `metrics` 가 spool 과 sent 를 읽도록 이미 고쳤다) |
+| 옛 상태 파일이 계측을 오염시키지 않음 | spool 에 `session_id=="legacy"` 인 `interval` 행이 **없다** |
+
+예시 — 첫 항목의 옮긴 형태입니다. 나머지도 같은 모양으로 씁니다.
+
+```bash
+jq -e --slurpfile _ /dev/null '
+  select(.table == "interval") | .row
+  | select(.session_id == "claude" and .state == "writing-a-prd" and .scope == "PRO-TEST")
+  | select(.input == 15 and .output == 3 and .cached == 3 and .cache_write == 4)
+  | select(.interval_id | test("^[0-9a-f]{32}$"))'   "$mt/workflow/spool.jsonl" >/dev/null 2>&1   && ok "다음 상태 전환이 이전 Claude 구간을 저장" || bad "Claude 상태 전환이 어긋납니다"
+```
+
+**`cwd` 를 검사하던 두 곳은 `cwd` 로 단언하지 않습니다.** 이 계획의 `interval` 행에는 `cwd` 열이 없습니다 — 스펙이 사람마다 클론 경로가 달라 집계 키가 못 된다는 이유로 `repo`·`branch` 로 대체했습니다. 대신 `session` 행에 `repo` 와 `branch` 가 실렸는지를 단언하는 검사 하나를 새로 둡니다. 경로 이식성은 기존의 별도 검사 `세션에는 사용자 홈 기준 경로만 저장` 이 계속 지킵니다.
+
+```bash
+jq -e 'select(.table == "session") | .row
+  | (.repo | type == "string") and (.branch | type == "string")' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "session 행이 repo·branch 로 작업 위치를 남긴다" \
+  || bad "session 행에 repo·branch 가 없습니다"
+```
+
+- [ ] **Step 10: 검사가 통과하는지 확인한다**
 
 Run: `bash scripts/selfcheck.sh 2>&1 | grep -A5 "spool 적재"`
 Expected: `✅` 네 줄
@@ -395,7 +432,7 @@ Expected: `0`
 Run: `bash scripts/transition.sh metrics | head -3`
 Expected: 상태 이름과 scope 가 있는 행이 나오고, `$HOME/.heymoa/workflow/measurements.tsv.migrated` 가 생겨 있습니다
 
-- [ ] **Step 10: 커밋**
+- [ ] **Step 11: 커밋**
 
 ```bash
 git add scripts/telemetry.sh scripts/transition.sh scripts/selfcheck.sh
