@@ -251,19 +251,22 @@ r2="$("$S/docs-read.sh" --sha architecture/ 2>&1 >/dev/null | head -1)"
 
 head_ "에이전트별 저장 키"
 kt="$(mktemp -d)"
-key_of() { MOA_WORKFLOW_DIR="$kt/workflow" "$S/transition.sh" status | head -1; }
-a="$(CLAUDE_CODE_SESSION_ID=sess-aaa key_of)"
-b="$(CLAUDE_CODE_SESSION_ID=sess-bbb key_of)"
-[ "$a" != "$b" ] \
+key_of() {
+  env -u MOA_WORKFLOW_KEY -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID \
+    "$@" MOA_WORKFLOW_DIR="$kt/workflow" "$S/transition.sh" status | head -1
+}
+key_claude_a="$(key_of CLAUDE_CODE_SESSION_ID=sess-aaa)"
+key_claude_b="$(key_of CLAUDE_CODE_SESSION_ID=sess-bbb)"
+[ "$key_claude_a" != "$key_claude_b" ] \
   && ok "같은 cwd 라도 Claude 세션이 다르면 저장 키가 갈린다" \
   || bad "같은 cwd 의 두 Claude 세션이 같은 저장 키를 씁니다"
-c="$(CODEX_SESSION_ID=sess-ccc key_of)"
-d="$(CODEX_SESSION_ID=sess-ddd key_of)"
-[ "$c" != "$d" ] \
+key_codex_c="$(key_of CODEX_SESSION_ID=sess-ccc)"
+key_codex_d="$(key_of CODEX_SESSION_ID=sess-ddd)"
+[ "$key_codex_c" != "$key_codex_d" ] \
   && ok "같은 cwd 라도 Codex 세션이 다르면 저장 키가 갈린다" \
   || bad "같은 cwd 의 두 Codex 세션이 같은 저장 키를 씁니다"
-e="$(MOA_WORKFLOW_KEY=injected CLAUDE_CODE_SESSION_ID=sess-aaa key_of)"
-case "$e" in
+key_injected="$(key_of MOA_WORKFLOW_KEY=injected CLAUDE_CODE_SESSION_ID=sess-aaa)"
+case "$key_injected" in
   *injected*) ok "MOA_WORKFLOW_KEY 가 세션 env 보다 우선한다" ;;
   *) bad "MOA_WORKFLOW_KEY 주입이 무시됩니다" ;;
 esac
