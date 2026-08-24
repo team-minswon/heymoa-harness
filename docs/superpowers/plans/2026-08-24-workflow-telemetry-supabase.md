@@ -53,7 +53,9 @@
 
 **Interfaces:**
 - Consumes: 없음
-- Produces: `run_key()` — env 우선순위 `MOA_WORKFLOW_KEY` → `CLAUDE_CODE_SESSION_ID` → `CODEX_SESSION_ID` → `TMUX_PANE`+cwd → cwd. 이후 Task는 이 키가 만든 `$dir`를 그대로 씁니다
+- Produces: `run_key()` — env 우선순위 `MOA_WORKFLOW_KEY` → `CLAUDE_CODE_SESSION_ID` → `CODEX_SESSION_ID` → cwd. 이후 Task는 이 키가 만든 `$dir`를 그대로 씁니다
+
+**터미널 환경 변수를 쓰지 않습니다.** `d64a963` 이 `TMUX_PANE`·`WEZTERM_PANE` 결합을 의도적으로 제거했고 `scripts/selfcheck.sh` 의 `workflow 경로는 터미널 환경과 무관` 검사가 그것을 잠그고 있습니다. 그 검사는 그대로 통과해야 합니다.
 
 - [ ] **Step 1: 실패하는 검사를 쓴다**
 
@@ -92,13 +94,11 @@ Expected: `❌ 같은 cwd 의 두 Claude 세션이 같은 저장 키를 씁니�
 
 ```bash
 run_key() {
-  local raw cwd_hash
-  cwd_hash="$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
+  local raw
   raw="${MOA_WORKFLOW_KEY:-}"
   [ -n "$raw" ] || raw="${CLAUDE_CODE_SESSION_ID:-}"
   [ -n "$raw" ] || raw="${CODEX_SESSION_ID:-}"
-  [ -n "$raw" ] || { [ -z "${TMUX_PANE:-}" ] || raw="pane${TMUX_PANE#%}-$cwd_hash"; }
-  [ -n "$raw" ] || raw="cwd-$cwd_hash"
+  [ -n "$raw" ] || raw="cwd-$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
   printf '%s' "$raw" | tr -c 'A-Za-z0-9._-' '_'
 }
 ```

@@ -70,8 +70,9 @@ transcript를 정본으로 두면 Codex 행이 절반 비게 됩니다.
 | --- | --- | --- |
 | 1 | `MOA_WORKFLOW_KEY` (런처 주입) | `run_key()`에 이미 구현됨. 문서화만 필요 |
 | 2 | `CLAUDE_CODE_SESSION_ID` / `CODEX_SESSION_ID` | 양쪽 런타임 모두 Bash env로 노출됨을 확인 |
-| 3 | `TMUX_PANE` | 페인 단위 폴백 |
-| 4 | `cwd-$(cksum PWD)` | 현재 기본값. 같은 디렉터리 다중 에이전트에서 충돌 |
+| 3 | `cwd-$(cksum PWD)` | 현재 기본값. 같은 디렉터리 다중 에이전트에서 충돌 |
+
+터미널 환경 변수(`TMUX_PANE`·`WEZTERM_PANE`)는 쓰지 않습니다. `d64a963` 이 그 결합을 의도적으로 제거했고 `scripts/selfcheck.sh` 의 `workflow 경로는 터미널 환경과 무관` 검사가 잠그고 있습니다. 같은 에이전트 세션이 페인에 묶여 있지 않으므로, 페인으로 키를 잡으면 세션이 옮겨지거나 detached 로 돌 때 구간이 갈라지거나 고아가 됩니다. 양쪽 런타임이 세션 식별자를 env 로 주므로 이 계층은 필요하지 않습니다.
 
 hook은 payload로 실제 `session_id`를 받으므로, 4번으로 떨어진 경우에도 hook이 매핑을
 바로잡아 `session` 행에 정확한 값을 씁니다.
