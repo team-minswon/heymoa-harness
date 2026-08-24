@@ -227,6 +227,48 @@ hook-end)
   spool_append session "$session_row"
   ;;
 
+hook-subagent-start)
+  payload="$(cat)" || exit 0
+  agent_id="$(printf '%s' "$payload" | jq -r '.agent_id // "-"' 2>/dev/null)"
+  [ "$agent_id" != "-" ] || exit 0
+  mkdir -p "$dir/subagents" 2>/dev/null || exit 0
+  printf '%s' "$payload" | jq -c \
+    --arg at "$(now)" --argjson epoch "$(date +%s)" \
+    --arg intervalId "$(jq -r '.intervalId // ""' "$active" 2>/dev/null)" \
+    '{agent_id:.agent_id,agent_type:(.agent_type // "-"),turn_id:(.turn_id // "-"),
+      interval_id:$intervalId,started_at:$at,started_epoch:$epoch}' \
+    >"$dir/subagents/$agent_id.json" 2>/dev/null || exit 0
+  exit 0
+  ;;
+
+hook-subagent-stop)
+  runtime="${1:-unknown}"
+  payload="$(cat)" || exit 0
+  agent_id="$(printf '%s' "$payload" | jq -r '.agent_id // "-"' 2>/dev/null)"
+  open_file="$dir/subagents/$agent_id.json"
+  [ -r "$open_file" ] || exit 0
+  agent_tx="$(printf '%s' "$payload" | jq -r '.agent_transcript_path // "-"' 2>/dev/null)"
+  usage="$(usage_for "$runtime" "$(portable_path "$agent_tx")")"
+  [ -n "$usage" ] || usage=$'0\t0\t0\t0'
+  IFS=$'\t' read -r sub_in sub_out sub_cached sub_cw <<<"$usage"
+  started_epoch="$(jq -r '.started_epoch // 0' "$open_file")"
+  spool_append interval_subagent "$(jq -nc \
+    --arg agent_id "$agent_id" \
+    --arg interval_id "$(jq -r '.interval_id // ""' "$open_file")" \
+    --arg turn_id "$(jq -r '.turn_id // "-"' "$open_file")" \
+    --arg agent_type "$(jq -r '.agent_type // "-"' "$open_file")" \
+    --arg started_at "$(jq -r '.started_at' "$open_file")" \
+    --arg ended_at "$(now)" \
+    --argjson seconds "$(( $(date +%s) - started_epoch ))" \
+    --argjson input "${sub_in:-0}" --argjson output "${sub_out:-0}" \
+    --argjson cached "${sub_cached:-0}" --argjson cache_write "${sub_cw:-0}" \
+    '{agent_id:$agent_id,interval_id:$interval_id,turn_id:$turn_id,agent_type:$agent_type,
+      started_at:$started_at,ended_at:$ended_at,seconds:$seconds,
+      input:$input,output:$output,cached:$cached,cache_write:$cache_write}')"
+  rm -f "$open_file" 2>/dev/null
+  exit 0
+  ;;
+
 start)
   state="" scope=""
   while [ $# -gt 0 ]; do
@@ -303,5 +345,5 @@ flush)
   printf 'spool: %s\n' "$([ -r "$spool_file" ] && wc -l <"$spool_file" || printf 0)"
   ;;
 
-*) die 2 "사용법: transition.sh start|hook-start|hook-end|status|metrics|flush" ;;
+*) die 2 "사용법: transition.sh start|hook-start|hook-end|hook-subagent-start|hook-subagent-stop|status|metrics|flush" ;;
 esac

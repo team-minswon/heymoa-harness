@@ -350,7 +350,7 @@ state 이름을 검증으로 막지 않습니다. 개발 레포가 `AGENTS.md`�
 | transcript 파싱 실패 | 0 | `enrichment='failed'` | 토큰·model이 빔. state·시간은 정상 | 없음. 구간은 유효 |
 | `SessionEnd` hook 미실행 | - | `session.ended_at is null` | 마지막 구간이 안 닫힘 | 다음 `SessionStart`의 `close_active`가 닫음 |
 | `SubagentStop` 미도달 | - | `interval_subagent.ended_at is null` | 그 서브에이전트 소요 미상 | 없음 |
-| 활성 구간 없이 서브에이전트 시작 | - | `session` 카운터만 증가 | 귀속 불가 | 상태 전환 누락의 지표로 사용 |
+| 활성 구간 없이 서브에이전트 시작 | - | `interval_subagent.interval_id=''` | 귀속 불가 | 상태 전환 누락의 지표로 사용 |
 | 같은 디렉터리 다중 에이전트 | - | 지금은 감지 못 함 | 구간이 서로 덮임 | `MOA_WORKFLOW_KEY` 주입으로 구조적으로 제거 |
 
 ## 무엇을 포기했나

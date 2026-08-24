@@ -24,6 +24,28 @@
           }
         ]
       }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${PLUGIN_ROOT}/scripts/transition.sh\" hook-subagent-start codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${PLUGIN_ROOT}/scripts/transition.sh\" hook-subagent-stop codex",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

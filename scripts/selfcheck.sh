@@ -83,12 +83,18 @@ jq -e '.hooks.SessionStart[0].hooks | any(.command | endswith("/transition.sh ho
 jq -e '
   (.hooks.SessionStart[0].hooks | length == 1 and any(.command | endswith("hook-start codex"))) and
   (.hooks.SessionEnd[0].hooks | length == 1 and any(.command | endswith("hook-end codex"))) and
-  ((.hooks | keys | sort) == ["SessionEnd","SessionStart"])
+  (.hooks.SubagentStart[0].hooks | length == 1 and any((.command | endswith("hook-subagent-start codex")) and .timeout == 10)) and
+  (.hooks.SubagentStop[0].hooks | length == 1 and any((.command | endswith("hook-subagent-stop codex")) and .timeout == 10)) and
+  ((.hooks | keys | sort) == ["SessionEnd","SessionStart","SubagentStart","SubagentStop"])
 ' "$here/hooks/codex-hooks.json" >/dev/null 2>&1 \
-  && ok "Codex hook은 세션 시작·종료만 사용" || bad "Codex hook 구성이 과하거나 어긋납니다"
-jq -e '(.hooks | keys | sort) == ["SessionEnd","SessionStart"]' \
+  && ok "Codex hook은 세션·서브에이전트 구간을 기록" || bad "Codex hook 구성이 어긋납니다"
+jq -e '
+  (.hooks.SubagentStart[0].hooks | any((.command | endswith("hook-subagent-start claude")) and .timeout == 5)) and
+  (.hooks.SubagentStop[0].hooks | any((.command | endswith("hook-subagent-stop claude")) and .timeout == 5)) and
+  ((.hooks | keys | sort) == ["SessionEnd","SessionStart","SubagentStart","SubagentStop"])
+' \
   "$here/hooks/claude-hooks.json" >/dev/null 2>&1 \
-  && ok "Claude hook은 세션 시작·종료만 사용" || bad "Claude hook 구성이 과합니다"
+  && ok "Claude hook은 세션·서브에이전트 구간을 기록" || bad "Claude hook 구성이 어긋납니다"
 jq -e '.hooks == "./hooks/claude-hooks.json"' "$here/.claude-plugin/plugin.json" >/dev/null 2>&1 \
   && ok "Claude manifest는 Claude hook을 사용" || bad "Claude hook 경로가 어긋납니다"
 jq -e '.hooks == "./hooks/codex-hooks.json"' "$here/.codex-plugin/plugin.json" >/dev/null 2>&1 \
@@ -426,6 +432,32 @@ printf '%s' "$session_rows" | jq -e '
   && [ "$(grep -c '^create policy anon_update_' "$here/db/schema.sql")" = 4 ] \
   && ok "upsert 에 필요한 SELECT·UPDATE 정책이 있다" \
   || bad "upsert 에 필요한 SELECT·UPDATE 정책이 없습니다"
+
+head_ "서브에이전트 구간"
+sub_dir="$mt/subagent-workflow"
+MOA_WORKFLOW_DIR="$sub_dir" MOA_WORKFLOW_KEY=sub \
+  "$S/transition.sh" start --state writing-a-plan --scope APP-9 >/dev/null 2>&1
+jq -nc '{hook_event_name:"SubagentStart",agent_id:"ag-1",agent_type:"worker",
+         session_id:"s-1",turn_id:"t-1",cwd:"/tmp",transcript_path:null,
+         model:"test-model",permission_mode:"default"}' \
+  | MOA_WORKFLOW_DIR="$sub_dir" MOA_WORKFLOW_KEY=sub \
+    "$S/transition.sh" hook-subagent-start codex >/dev/null 2>&1
+jq -nc '{hook_event_name:"SubagentStop",agent_id:"ag-1",agent_type:"worker",
+         session_id:"s-1",turn_id:"t-1",cwd:"/tmp",transcript_path:null,
+         agent_transcript_path:null,last_assistant_message:"done",stop_hook_active:false,
+         model:"test-model",permission_mode:"default"}' \
+  | MOA_WORKFLOW_DIR="$sub_dir" MOA_WORKFLOW_KEY=sub \
+    "$S/transition.sh" hook-subagent-stop codex >/dev/null 2>&1
+jq -e 'select(.table == "interval_subagent") | .row
+  | select(.agent_id == "ag-1" and .agent_type == "worker" and .turn_id == "t-1")' \
+  "$sub_dir/spool.jsonl" >/dev/null 2>&1 \
+  && ok "서브에이전트 구간이 payload 식별자와 유형을 남긴다" \
+  || bad "서브에이전트 구간이 적히지 않았습니다"
+jq -e 'select(.table == "interval_subagent") | .row
+  | select(.agent_id == "ag-1") | (.interval_id | test("^[0-9a-f]{32}$"))' \
+  "$sub_dir/spool.jsonl" >/dev/null 2>&1 \
+  && ok "서브에이전트가 부모 interval 에 매달린다" \
+  || bad "서브에이전트에 부모 interval_id 가 없습니다"
 
 jq -e 'select(.table == "session") | .row.ended_at | type == "string"' "$sp" >/dev/null 2>&1 \
   && ok "hook-end 가 session 을 닫는다" \
