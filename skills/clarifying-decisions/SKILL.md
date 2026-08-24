@@ -1,5 +1,6 @@
 ---
 name: clarifying-decisions
+state: clarifying-decisions
 description: Use when a HeyMoa product requirement or design decision remains unresolved before writing a PRD or spec. Reviews evidence, asks related questions in short rounds, recommends an option with tradeoffs, and stops when scope, decisions, risks, and open questions are explicit.
 ---
 

@@ -16,6 +16,8 @@ command -v openssl >/dev/null 2>&1 || die 2 "openssl 이 필요합니다."
 run_key() {
   local raw
   raw="${MOA_WORKFLOW_KEY:-}"
+  [ -n "$raw" ] || raw="${CLAUDE_CODE_SESSION_ID:-}"
+  [ -n "$raw" ] || raw="${CODEX_SESSION_ID:-}"
   [ -n "$raw" ] || raw="cwd-$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
   printf '%s' "$raw" | tr -c 'A-Za-z0-9._-' '_'
 }
@@ -23,28 +25,11 @@ run_key() {
 dir="$store/$(run_key)"
 session="$dir/session.json"
 active="$dir/active.json"
-measurements="$store/measurements.tsv"
-legacy_measurements_header=$'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write'
-cwd_measurements_header="$legacy_measurements_header"$'\tcwd'
-measurements_header=$'interval_id\t'"$cwd_measurements_header"
+
+# shellcheck source=./telemetry.sh
+. "$here/scripts/telemetry.sh"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-
-portable_path() {
-  case "$1" in
-    "$HOME") printf '%s' '$HOME' ;;
-    "$HOME"/*) printf '%s/%s' '$HOME' "${1#"$HOME"/}" ;;
-    *) printf '%s' "$1" ;;
-  esac
-}
-
-resolve_path() {
-  case "$1" in
-    '$HOME') printf '%s' "$HOME" ;;
-    '$HOME/'*) printf '%s/%s' "$HOME" "${1#\$HOME/}" ;;
-    *) printf '%s' "$1" ;;
-  esac
-}
 
 atomic_json() {
   local target="$1" tmp
@@ -66,47 +51,24 @@ register_launcher() {
     || die 2 "플러그인 리소스 경로를 등록하지 못했습니다: $install_root/moa"
 }
 
-normalize_measurement_paths() {
-  local tmp
-  grep -Fq "$HOME/" "$measurements" || return 0
-  tmp="$(mktemp "$store/.measurements.XXXXXX")" || die 2 "임시 계측 파일을 만들 수 없습니다."
-  awk -F'\t' -v OFS='\t' -v home="$HOME/" '
-    NR == 1 {print; next}
-    index($13, home) == 1 {$13 = "$HOME/" substr($13, length(home) + 1)}
-    {print}
-  ' "$measurements" >"$tmp" || die 2 "workflow 계측 경로를 변환하지 못했습니다."
-  mv "$tmp" "$measurements" || die 2 "workflow 계측 경로를 갱신하지 못했습니다."
-}
-
-ensure_measurements() {
-  local first tmp
-  mkdir -p "$store" || die 2 "workflow 저장 폴더를 만들 수 없습니다: $store"
-  if [ ! -e "$measurements" ]; then
-    printf '%s\n' "$measurements_header" >"$measurements"
-    return
-  fi
-  IFS= read -r first <"$measurements" || die 2 "workflow 계측 파일을 읽을 수 없습니다: $measurements"
-  if [ "$first" = "$measurements_header" ]; then
-    normalize_measurement_paths
-    return
-  fi
-  if [ "$first" = "$legacy_measurements_header" ]; then
-    tmp="$(mktemp "$store/.measurements.XXXXXX")" || die 2 "임시 계측 파일을 만들 수 없습니다."
-    awk -F'\t' -v OFS='\t' 'NR==1 {print "interval_id",$0,"cwd"; next} {print "-",$0,"-"}' \
-      "$measurements" >"$tmp" || die 2 "기존 workflow 계측을 변환하지 못했습니다."
-    mv "$tmp" "$measurements" || die 2 "workflow 계측 형식을 갱신하지 못했습니다."
-    normalize_measurement_paths
-    return
-  fi
-  if [ "$first" = "$cwd_measurements_header" ]; then
-    tmp="$(mktemp "$store/.measurements.XXXXXX")" || die 2 "임시 계측 파일을 만들 수 없습니다."
-    awk -F'\t' -v OFS='\t' 'NR==1 {print "interval_id",$0; next} {print "-",$0}' \
-      "$measurements" >"$tmp" || die 2 "기존 workflow 계측을 변환하지 못했습니다."
-    mv "$tmp" "$measurements" || die 2 "workflow 계측 형식을 갱신하지 못했습니다."
-    normalize_measurement_paths
-    return
-  fi
-  die 2 "알 수 없는 workflow 계측 형식입니다: $measurements"
+migrate_measurements_once() {
+  local tsv="$store/measurements.tsv"
+  [ -r "$tsv" ] || return 0
+  awk -F'\t' 'NR > 1 && NF >= 12 {print}' "$tsv" 2>/dev/null | while IFS=$'\t' read -r \
+      iid rt sid st sc sa ea sec inp outp cch cw _rest; do
+    [ -n "$iid" ] && [ "$iid" != "-" ] || iid="$(openssl rand -hex 16)"
+    spool_append interval "$(jq -nc \
+      --arg interval_id "$iid" --arg session_id "$sid" --arg state "$st" --arg scope "$sc" \
+      --arg started_at "$sa" --arg ended_at "$ea" \
+      --argjson seconds "${sec:-0}" --argjson schema_version 2 \
+      --argjson input "${inp:-0}" --argjson output "${outp:-0}" \
+      --argjson cached "${cch:-0}" --argjson cache_write "${cw:-0}" \
+      '{interval_id:$interval_id,session_id:$session_id,schema_version:$schema_version,
+        state:$state,scope:$scope,started_at:$started_at,ended_at:$ended_at,
+        seconds:$seconds,input:$input,output:$output,cached:$cached,cache_write:$cache_write}')"
+  done
+  mv "$tsv" "$tsv.migrated" 2>/dev/null || true
+  return 0
 }
 
 valid_state() {
@@ -142,8 +104,9 @@ usage_for() {
 }
 
 close_active() {
+  local outcome="${1:-session-ended}"
   local status interval_id runtime session_id transcript cwd state scope started started_epoch
-  local baseline current input output cached cache_write seconds ended
+  local baseline current input output cached cache_write seconds ended seq
   [ -r "$active" ] || return 0
   status="$(jq -r '.status // ""' "$active")"
   [ "$status" = working ] || return 0
@@ -177,11 +140,26 @@ close_active() {
       }')
   ended="$(now)"
   seconds=$(( $(date +%s) - started_epoch ))
+  seq="$(jq -r '.seq // 0' "$active")"
+  IFS=$'\t' read -r i_model i_effort i_denials i_hookerr i_enrich < <(
+    enrich_interval "$runtime" "$transcript" "$started" "$ended")
+  skill_rows "$runtime" "$transcript" "$started" "$ended" "$interval_id"
 
-  ensure_measurements
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$interval_id" "$runtime" "$session_id" "$state" "$scope" "$started" "$ended" "$seconds" \
-    "$input" "$output" "$cached" "$cache_write" "$cwd" >>"$measurements"
+  spool_append interval "$(jq -nc \
+    --arg interval_id "$interval_id" --arg session_id "$session_id" \
+    --arg state "$state" --arg scope "$scope" \
+    --arg started_at "$started" --arg ended_at "$ended" \
+    --argjson seconds "$seconds" --argjson schema_version 2 \
+    --argjson input "$input" --argjson output "$output" \
+    --argjson cached "$cached" --argjson cache_write "$cache_write" \
+    --argjson seq "$seq" --arg outcome "$outcome" \
+    --arg model "$i_model" --arg effort "$i_effort" --arg enrichment "$i_enrich" \
+    --argjson denials "${i_denials:-0}" --argjson hook_errors "${i_hookerr:-0}" \
+    '{interval_id:$interval_id,session_id:$session_id,schema_version:$schema_version,
+      state:$state,scope:$scope,started_at:$started_at,ended_at:$ended_at,
+      seconds:$seconds,input:$input,output:$output,cached:$cached,cache_write:$cache_write,
+      seq:$seq,outcome:$outcome,model:$model,effort:$effort,enrichment:$enrichment,
+      denials:$denials,hook_errors:$hook_errors}')"
 
   jq --arg at "$ended" '.status="closed" | .endedAt=$at' "$active" | atomic_json "$active"
 }
@@ -191,6 +169,7 @@ mode="${1:-status}"
 
 case "$mode" in
 hook-start)
+  command -v load_credentials >/dev/null 2>&1 && load_credentials
   runtime="${1:-unknown}"
   payload="$(cat)" || exit 0
   session_id="$(printf '%s' "$payload" | jq -r '.session_id // "-"' 2>/dev/null)"
@@ -199,12 +178,37 @@ hook-start)
   transcript="$(portable_path "$transcript")"
   cwd="$(portable_path "$cwd")"
   register_launcher
-  close_active
+  migrate_measurements_once
+  close_active session-ended
+  repo_ctx_cached=""
+  repo_ctx() {
+    [ -n "$repo_ctx_cached" ] || repo_ctx_cached="$("$here/scripts/repo-context.sh" 2>/dev/null || printf '')"
+    printf '%s' "$repo_ctx_cached" | awk -F= -v k="$1" '$1==k {print $2; exit}'
+  }
+  actor_of() {
+    [ -n "${MOA_ACTOR:-}" ] && { printf '%s' "$MOA_ACTOR"; return 0; }
+    git config user.email 2>/dev/null || printf 'unknown'
+  }
+  started_at="$(now)"
+  session_row="$(jq -nc \
+    --arg session_id "$session_id" --arg runtime "$runtime" \
+    --arg started_at "$started_at" --arg workflow_key "$(run_key)" \
+    --arg actor "$(actor_of)" \
+    --arg repo "$(repo_ctx MOA_REPO)" --arg branch "$(repo_ctx MOA_BRANCH)" \
+    --arg harness_rev "$(git -C "$here" rev-parse --short HEAD 2>/dev/null || printf '-')" \
+    --arg runtime_version "$(printf '%s' "$payload" | jq -r '.version // "-"' 2>/dev/null)" \
+    '{session_id:$session_id,runtime:$runtime,started_at:$started_at,
+      workflow_key:$workflow_key,actor:$actor,repo:$repo,branch:$branch,
+      harness_rev:$harness_rev,runtime_version:$runtime_version}')"
   jq -n --arg runtime "$runtime" --arg sessionId "$session_id" \
-    --arg transcriptPath "$transcript" --arg cwd "$cwd" --arg at "$(now)" \
-    '{version:1,runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,startedAt:$at}' \
+    --arg transcriptPath "$transcript" --arg cwd "$cwd" --arg at "$started_at" \
+    --argjson telemetry "$session_row" \
+    '{version:1,runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,
+      cwd:$cwd,startedAt:$at,telemetry:$telemetry}' \
     | atomic_json "$session"
+  spool_append session "$session_row"
   context='공용 skill·rule의 경로는 설치된 플러그인 안에서 해석합니다. 단계형 작업을 시작하거나 다음 단계로 넘어가기 전에 transitioning-workflow-state 스킬로 state와 scope를 전환합니다. 단순 질의·읽기는 계측하지 않습니다. 개발 레포가 상태 목록을 정의했다면 해당 AGENTS.md를 따릅니다. 상태 실행기: $HOME/.heymoa/bin/moa-transition'
+  push_spool
   jq -n --arg context "$context" \
     '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$context}}'
   ;;
@@ -219,7 +223,56 @@ hook-end)
       [ ! -r "$active" ] || jq --arg path "$transcript" '.transcriptPath=$path' "$active" | atomic_json "$active"
     fi
   fi
-  close_active
+  close_active session-ended
+  ended_at="$(now)"
+  session_row="$(jq -c --arg ended_at "$ended_at" \
+    '(.telemetry // {session_id:(.sessionId // "-")}) + {ended_at:$ended_at}' \
+    "$session" 2>/dev/null)" \
+    || session_row="$(jq -nc --arg session_id "-" --arg ended_at "$ended_at" \
+      '{session_id:$session_id,ended_at:$ended_at}')"
+  spool_append session "$session_row"
+  ;;
+
+hook-subagent-start)
+  payload="$(cat)" || exit 0
+  agent_id="$(printf '%s' "$payload" | jq -r '.agent_id // "-"' 2>/dev/null)"
+  [ "$agent_id" != "-" ] || exit 0
+  mkdir -p "$dir/subagents" 2>/dev/null || exit 0
+  printf '%s' "$payload" | jq -c \
+    --arg at "$(now)" --argjson epoch "$(date +%s)" \
+    --arg intervalId "$(jq -r '.intervalId // ""' "$active" 2>/dev/null)" \
+    '{agent_id:.agent_id,agent_type:(.agent_type // "-"),turn_id:(.turn_id // "-"),
+      interval_id:$intervalId,started_at:$at,started_epoch:$epoch}' \
+    >"$dir/subagents/$agent_id.json" 2>/dev/null || exit 0
+  exit 0
+  ;;
+
+hook-subagent-stop)
+  runtime="${1:-unknown}"
+  payload="$(cat)" || exit 0
+  agent_id="$(printf '%s' "$payload" | jq -r '.agent_id // "-"' 2>/dev/null)"
+  open_file="$dir/subagents/$agent_id.json"
+  [ -r "$open_file" ] || exit 0
+  agent_tx="$(printf '%s' "$payload" | jq -r '.agent_transcript_path // "-"' 2>/dev/null)"
+  usage="$(usage_for "$runtime" "$(portable_path "$agent_tx")")"
+  [ -n "$usage" ] || usage=$'0\t0\t0\t0'
+  IFS=$'\t' read -r sub_in sub_out sub_cached sub_cw <<<"$usage"
+  started_epoch="$(jq -r '.started_epoch // 0' "$open_file")"
+  spool_append interval_subagent "$(jq -nc \
+    --arg agent_id "$agent_id" \
+    --arg interval_id "$(jq -r '.interval_id // ""' "$open_file")" \
+    --arg turn_id "$(jq -r '.turn_id // "-"' "$open_file")" \
+    --arg agent_type "$(jq -r '.agent_type // "-"' "$open_file")" \
+    --arg started_at "$(jq -r '.started_at' "$open_file")" \
+    --arg ended_at "$(now)" \
+    --argjson seconds "$(( $(date +%s) - started_epoch ))" \
+    --argjson input "${sub_in:-0}" --argjson output "${sub_out:-0}" \
+    --argjson cached "${sub_cached:-0}" --argjson cache_write "${sub_cw:-0}" \
+    '{agent_id:$agent_id,interval_id:$interval_id,turn_id:$turn_id,agent_type:$agent_type,
+      started_at:$started_at,ended_at:$ended_at,seconds:$seconds,
+      input:$input,output:$output,cached:$cached,cache_write:$cache_write}')"
+  rm -f "$open_file" 2>/dev/null
+  exit 0
   ;;
 
 start)
@@ -244,7 +297,7 @@ start)
       printf '재개: %s · %s\n' "$state" "$scope"
       exit 0
     fi
-    close_active
+    close_active transitioned
   fi
 
   runtime=unknown; session_id=-; transcript=-; cwd=-
@@ -257,14 +310,21 @@ start)
   usage="$(usage_for "$runtime" "$transcript")"; [ -n "$usage" ] || usage=$'0\t0\t0\t0'
   IFS=$'\t' read -r input output cached cache_write <<<"$usage"
   interval_id="$(openssl rand -hex 16)" || die 2 "interval ID를 만들지 못했습니다."
+  seq_no=0
+  if [ -r "$session" ]; then
+    seq_no="$(jq -r '.seq // 0' "$session")"
+    seq_no=$(( seq_no + 1 ))
+    jq --argjson n "$seq_no" '.seq = $n' "$session" | atomic_json "$session"
+  fi
   jq -n --arg intervalId "$interval_id" --arg state "$state" --arg scope "$scope" --arg at "$(now)" \
     --arg runtime "$runtime" --arg sessionId "$session_id" --arg transcriptPath "$transcript" --arg cwd "$cwd" \
     --argjson epoch "$(date +%s)" --argjson input "${input:-0}" --argjson output "${output:-0}" \
-    --argjson cached "${cached:-0}" --argjson cacheWrite "${cache_write:-0}" \
+    --argjson cached "${cached:-0}" --argjson cacheWrite "${cache_write:-0}" --argjson seq "$seq_no" \
     '{version:1,status:"working",intervalId:$intervalId,state:$state,scope:$scope,startedAt:$at,startedAtEpoch:$epoch,
-      runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,
+      runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,seq:$seq,
       baseline:{input:$input,output:$output,cached:$cached,cacheWrite:$cacheWrite}}' \
     | atomic_json "$active"
+  push_spool
   printf '시작: %s · %s\n' "$state" "$scope"
   ;;
 
@@ -275,10 +335,21 @@ status)
   ;;
 
 metrics)
-  [ -r "$measurements" ] || die 5 "저장된 상태 계측이 없습니다: $measurements"
-  ensure_measurements
-  column -t -s$'\t' "$measurements"
+  [ -r "$spool_file" ] || [ -r "$sent_file" ] \
+    || die 5 "저장된 상태 계측이 없습니다: $spool_file"
+  # sent_file 은 Task 3의 spool_drop 이 생겨야 존재합니다. 없는 파일을 cat 에 그대로
+  # 넘기면 set -o pipefail 아래에서 cat 자체가 0이 아닌 값으로 끝나 metrics 전체가
+  # 실패한 것처럼 보입니다. 있는 파일만 이어 붙입니다.
+  { [ -r "$sent_file" ] && cat "$sent_file"; [ -r "$spool_file" ] && cat "$spool_file"; true; } \
+    | jq -r 'select(.table == "interval") | .row
+        | [.state, .scope, .seconds, .input, .output, .started_at] | @tsv' \
+    | sort -k6 | column -t -s$'\t'
   ;;
 
-*) die 2 "사용법: transition.sh start|hook-start|hook-end|status|metrics" ;;
+flush)
+  push_spool
+  printf 'spool: %s\n' "$([ -r "$spool_file" ] && wc -l <"$spool_file" || printf 0)"
+  ;;
+
+*) die 2 "사용법: transition.sh start|hook-start|hook-end|hook-subagent-start|hook-subagent-stop|status|metrics|flush" ;;
 esac

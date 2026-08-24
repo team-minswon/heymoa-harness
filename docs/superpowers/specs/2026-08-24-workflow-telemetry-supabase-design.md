@@ -69,12 +69,21 @@ transcript를 정본으로 두면 Codex 행이 절반 비게 됩니다.
 | 순위 | 키 | 상태 |
 | --- | --- | --- |
 | 1 | `MOA_WORKFLOW_KEY` (런처 주입) | `run_key()`에 이미 구현됨. 문서화만 필요 |
-| 2 | `CLAUDE_CODE_SESSION_ID` / `CODEX_SESSION_ID` | 양쪽 런타임 모두 Bash env로 노출됨을 확인 |
-| 3 | `TMUX_PANE` | 페인 단위 폴백 |
-| 4 | `cwd-$(cksum PWD)` | 현재 기본값. 같은 디렉터리 다중 에이전트에서 충돌 |
+| 2 | 런타임별 세션 식별자 — Claude 는 `CLAUDE_CODE_SESSION_ID`, Codex 는 `CODEX_SESSION_ID` | 양쪽 런타임 모두 셸 env 로 노출됨을 확인 |
+| 3 | `cwd-$(cksum PWD)` | 최후 폴백. 같은 디렉터리 다중 에이전트에서 충돌 |
 
-hook은 payload로 실제 `session_id`를 받으므로, 4번으로 떨어진 경우에도 hook이 매핑을
-바로잡아 `session` 행에 정확한 값을 씁니다.
+Codex 는 `CODEX_SESSION_ID` 와 `CODEX_THREAD_ID` 둘을 노출하고 확인 시점에 두 값이
+같았습니다. 키로는 `CODEX_SESSION_ID` 하나만 씁니다. 둘이 갈라지는 조건을 확인하지
+않았으므로 같다고 전제하지 않습니다.
+
+**`XDG_SESSION_ID` 는 쓰지 않습니다.** OS 로그인 세션 식별자라 에이전트 세션과 수명도
+범위도 다릅니다. 한 로그인 아래 도는 모든 에이전트가 같은 값을 받아 지금 고치려는
+충돌이 그대로 남습니다.
+
+터미널 환경 변수(`TMUX_PANE`·`WEZTERM_PANE`)는 쓰지 않습니다. `d64a963` 이 그 결합을 의도적으로 제거했고 `scripts/selfcheck.sh` 의 `workflow 경로는 터미널 환경과 무관` 검사가 잠그고 있습니다. 같은 에이전트 세션이 페인에 묶여 있지 않으므로, 페인으로 키를 잡으면 세션이 옮겨지거나 detached 로 돌 때 구간이 갈라지거나 고아가 됩니다. 양쪽 런타임이 세션 식별자를 env 로 주므로 이 계층은 필요하지 않습니다.
+
+hook 은 payload 로 실제 `session_id` 를 받으므로, 3번 폴백으로 떨어진 경우에도 hook 이
+매핑을 바로잡아 `session` 행에 정확한 값을 씁니다.
 
 ## 수집 대상
 
@@ -101,7 +110,7 @@ hook은 payload로 실제 `session_id`를 받으므로, 4번으로 떨어진 경
 ## 스키마
 
 ```sql
-create table session (
+create table if not exists session (
   session_id       text primary key,
   workflow_key     text,          -- 위 신원 표에서 실제로 쓰인 키
   actor            text,
@@ -115,9 +124,9 @@ create table session (
   ingested_at      timestamptz default now()
 );
 
-create table interval (
+create table if not exists interval (
   interval_id      text primary key,   -- openssl rand -hex 16, 이미 생성 중
-  session_id       text references session,
+  session_id       text,
   schema_version   int,
   seq              int,                -- 세션 내 순번
   state            text,
@@ -138,17 +147,17 @@ create table interval (
   ingested_at      timestamptz default now()
 );
 
-create table interval_skill (
-  interval_id      text references interval,
+create table if not exists interval_skill (
+  interval_id      text,
   skill            text,               -- moa:writing-a-spec
   plugin           text,               -- moa | superpowers
   turns            int,
   primary key (interval_id, skill)
 );
 
-create table interval_subagent (
+create table if not exists interval_subagent (
   agent_id         text primary key,   -- payload agent_id. 생성된 thread ID 와 같다
-  interval_id      text references interval,
+  interval_id      text,
   turn_id          text,
   agent_type       text,               -- payload agent_type
   started_at       timestamptz,
@@ -160,7 +169,13 @@ create table interval_subagent (
   cache_write      bigint,
   ingested_at      timestamptz default now()
 );
+
+-- upsert 는 충돌 시 기존 행을 읽고 갱신하므로 anon 에 SELECT·UPDATE 도 허용합니다.
+-- 세 명이 쓰는 내부 계측이며 접근 통제는 이 설계의 목표가 아닙니다.
+-- 실제 정책 전체는 db/schema.sql 이 정본입니다.
 ```
+
+테이블 사이에 외래키를 걸지 않습니다. spool 이 table 단위로 올라가므로 `interval_skill` 이 자기 `interval` 보다 먼저 도착할 수 있고, 외래키가 있으면 그 행이 거부됩니다. 참조 무결성보다 적재가 막히지 않는 쪽을 택했습니다.
 
 `prev_state`는 저장하지 않습니다. `lag(state) over (partition by session_id order by seq)`로
 나오고, 저장하면 `seq` 정렬과 어긋날 여지만 생깁니다.
@@ -177,6 +192,26 @@ skill 호출을 건너뛰라고 지시하므로(`<SUBAGENT-STOP>`), 서브에이
 
 `agent_id`는 서브에이전트에게 발급된 thread ID와 같으므로 그대로 기본키로 씁니다.
 별도 식별자를 만들지 않습니다.
+
+### 서브에이전트 hook payload
+
+| 이벤트 | 키 |
+| --- | --- |
+| `SubagentStart` | 식별자 `agent_id` · 유형 `agent_type` · 필수 `session_id` `turn_id` `cwd` `transcript_path` `model` `permission_mode` `hook_event_name` |
+| `SubagentStop` | 위 전부에 더해 `agent_transcript_path` · `last_assistant_message` · `stop_hook_active` |
+
+근거는 Codex `rust-v0.149.1` 의 생성된 입력 스키마
+`codex-rs/hooks/schema/generated/subagent-start.command.input.schema.json` 과
+`subagent-stop.command.input.schema.json`, 그리고
+`codex-rs/core/tests/suite/subagent_notifications.rs` 입니다. 그 테스트는 hook 의 stdin 을
+JSONL 로 기록한 뒤 `agent_id` 가 생성된 thread ID 와 같고 `agent_type` 이 요청한 role 과
+같은지 검증합니다.
+
+**이 세션에서 실제 payload 원문을 받아 본 것은 아닙니다.** 현재 전역 hook 은 payload 를
+Orca endpoint 로 전달만 하고 파일로 남기지 않아 원문을 확보할 수 없었습니다. 위 키 목록은
+스키마와 상류 테스트에서 읽은 것이고, 구현 첫 단계에서 실제 payload 로 확정합니다.
+Claude 2.1.241 바이너리에도 같은 키 문자열이 있어 두 런타임이 대칭일 가능성이 높지만,
+문자열 존재는 payload 모양의 증명이 아닙니다.
 
 ### `enrichment` 값
 
@@ -223,15 +258,24 @@ push_table() {
   프로세스가 죽었을 때 행이 사라집니다.
 - `interval_id`, `session_id`, `agent_id`가 기본키이고 `resolution=merge-duplicates`이므로
   같은 행을 여러 번 보내도 안전합니다.
+- 같은 기본키의 로컬 행은 전송 직전에 하나로 합칩니다. 특히 `session` 시작·종료 행을
+  한 요청에 중복으로 보내지 않고, 종료 행도 시작 시 기록한 actor·repo·runtime을 보존합니다.
+- 충돌 병합이 실제로 동작하도록 네 테이블에 anon `SELECT`·`UPDATE` 정책을 둡니다.
+  세 명이 쓰는 내부 도구이므로 읽기 차단보다 적재 성공을 우선합니다.
 - **hook 안에서는 보내지 않습니다.** `SessionEnd`와 `SubagentStop`은 spool에 적기만 합니다.
   전송 시점은 아래 `### 예산과 전송 시점`에 있습니다.
 - `moa-transition flush`를 별도 명령으로 둡니다. spool이 밀렸을 때 손으로 밀어 넣는 용도입니다.
 
 ### 예산과 전송 시점
 
-Codex 0.149.1은 `SessionEnd` hook에만 상한을 겁니다. 기본 1초이고 **최대 3초이며, 그보다 큰
-설정값은 3초로 잘립니다.** 다른 command hook에는 상한이 없고 기본이 600초입니다.
-즉 `hooks/codex-hooks.json`의 `timeout: 3`은 우리가 고른 값이 아니라 **올릴 수 없는 천장**입니다.
+Codex 는 `SessionEnd` command hook 에만 상한을 겁니다. 런타임 기본이 1초이고 **최대 3초이며,
+그보다 큰 설정값은 3초로 clamp 됩니다**(`codex-rs/hooks/src/events/session_end.rs`).
+다른 command hook 의 기본은 600초입니다(`codex-rs/hooks/src/engine/discovery.rs`).
+`~/.codex/hooks.json` 은 그쪽 이벤트마다 10초를 명시하고 있습니다.
+
+즉 `hooks/codex-hooks.json` 의 `timeout: 3` 은 우리가 고른 값이 아니라 **올릴 수 없는
+천장**입니다. 그래서 `session_end` 는 3초를 유지하고 새로 등록하는 서브에이전트 hook 은
+10초를 씁니다.
 
 실측한 로컬 작업은 다음과 같습니다.
 
@@ -306,7 +350,7 @@ state 이름을 검증으로 막지 않습니다. 개발 레포가 `AGENTS.md`�
 | transcript 파싱 실패 | 0 | `enrichment='failed'` | 토큰·model이 빔. state·시간은 정상 | 없음. 구간은 유효 |
 | `SessionEnd` hook 미실행 | - | `session.ended_at is null` | 마지막 구간이 안 닫힘 | 다음 `SessionStart`의 `close_active`가 닫음 |
 | `SubagentStop` 미도달 | - | `interval_subagent.ended_at is null` | 그 서브에이전트 소요 미상 | 없음 |
-| 활성 구간 없이 서브에이전트 시작 | - | `session` 카운터만 증가 | 귀속 불가 | 상태 전환 누락의 지표로 사용 |
+| 활성 구간 없이 서브에이전트 시작 | - | `interval_subagent.interval_id=''` | 귀속 불가 | 상태 전환 누락의 지표로 사용 |
 | 같은 디렉터리 다중 에이전트 | - | 지금은 감지 못 함 | 구간이 서로 덮임 | `MOA_WORKFLOW_KEY` 주입으로 구조적으로 제거 |
 
 ## 무엇을 포기했나
@@ -332,8 +376,10 @@ state 이름을 검증으로 막지 않습니다. 개발 레포가 `AGENTS.md`�
 | Codex transcript에 repo 정보가 더 낫다 | `session_meta.payload.git.{branch,commit_hash,repository_url}` |
 | `CLAUDE_CODE_SESSION_ID`가 Bash에 노출된다 | 현재 세션 `env` |
 | `CODEX_SESSION_ID`·`CODEX_THREAD_ID`가 `exec` 에 노출된다 | Codex 세션에서 `env` 직접 실행 (2026-08-24) |
-| 서브에이전트 hook payload 키 | Codex 0.149.1 공식 JSON Schema `subagent-start.command.input.schema.json` · `subagent-stop.command.input.schema.json`. Claude 2.1.241 바이너리에 동일 키 존재 |
-| Codex `SessionEnd` 는 기본 1초·최대 3초이고 초과분은 잘린다. 다른 hook 은 상한 없이 기본 600초 | Codex 0.149.1 `codex-rs` 구현 확인 |
+| 서브에이전트 hook payload 키 | Codex `rust-v0.149.1` 의 생성된 입력 스키마 `subagent-start`·`subagent-stop`, 그리고 `core/tests/suite/subagent_notifications.rs`. **실제 payload 원문은 확보하지 못했다** — 전역 hook 이 Orca endpoint 로 전달만 하고 저장하지 않는다. Claude 2.1.241 바이너리에 같은 키 문자열이 있으나 그것은 payload 모양의 증명이 아니다 |
+| Codex `SessionEnd` 는 기본 1초·최대 3초로 clamp 된다 | `codex-rs/hooks/src/events/session_end.rs` |
+| 다른 Codex command hook 의 기본은 600초 | `codex-rs/hooks/src/engine/discovery.rs`. `~/.codex/hooks.json` 은 이벤트마다 10초를 명시 |
+| `XDG_SESSION_ID` 를 저장 키로 쓰지 않는다 | OS 로그인 세션이라 한 로그인 아래 모든 에이전트가 같은 값을 받는다 |
 | `run_key()`가 이미 `MOA_WORKFLOW_KEY`를 읽는다 | `scripts/transition.sh:16-21` |
 | transcript 스캔 비용 | 7.0MB 0.07초 · 51.2MB 0.72초 |
 | Orca가 hook에서 쓰는 타임아웃 | `~/.orca/agent-hooks/codex-hook.sh` — `--connect-timeout 0.5 --max-time 1.5`, 실패는 삼킴 |

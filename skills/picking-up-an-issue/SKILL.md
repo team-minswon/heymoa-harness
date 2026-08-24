@@ -1,5 +1,6 @@
 ---
 name: picking-up-an-issue
+state: picking-up-an-issue
 description: Use when starting work on a HeyMoa Linear issue (APP-nnn). Loads its hierarchy, blockers, comments, PRD, spec, and plan, then reports the current stage and next step. Read-only. Use before splitting, writing a spec, or planning.
 ---
 

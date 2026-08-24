@@ -20,6 +20,8 @@
 - **hook 안에서 네트워크를 쓰지 않습니다.** Codex `SessionEnd`는 기본 1초·최대 3초이고 초과 설정은 3초로 잘립니다. 전송은 `moa-transition start`와 `SessionStart`에서만 합니다.
 - 전송 실패는 모두 `return 0`입니다. `transition.sh`는 어떤 경우에도 세션을 막지 않습니다.
 - 기본키는 `interval_id`, `session_id`, `agent_id`이고 upsert 헤더는 `Prefer: resolution=merge-duplicates`입니다.
+- 한 배치의 같은 기본키는 전송 전에 한 행으로 합치고, session 종료 행은 시작 메타데이터를 함께 보냅니다.
+- upsert 충돌 갱신을 위해 네 테이블의 anon `SELECT`·`UPDATE` 정책을 둡니다.
 - 전송 타임아웃은 `--connect-timeout 1 --max-time 2`입니다.
 - 로컬 경로는 `portable_path()`로 `$HOME`을 치환해 저장합니다. 기존 동작을 유지합니다.
 - 검증은 `bash scripts/selfcheck.sh`입니다. 종료 코드 0이 통과, 1이 실패입니다.
@@ -53,7 +55,9 @@
 
 **Interfaces:**
 - Consumes: 없음
-- Produces: `run_key()` — env 우선순위 `MOA_WORKFLOW_KEY` → `CLAUDE_CODE_SESSION_ID` → `CODEX_SESSION_ID` → `TMUX_PANE`+cwd → cwd. 이후 Task는 이 키가 만든 `$dir`를 그대로 씁니다
+- Produces: `run_key()` — env 우선순위 `MOA_WORKFLOW_KEY` → `CLAUDE_CODE_SESSION_ID` → `CODEX_SESSION_ID` → cwd. 이후 Task는 이 키가 만든 `$dir`를 그대로 씁니다
+
+**터미널 환경 변수를 쓰지 않습니다.** `d64a963` 이 `TMUX_PANE`·`WEZTERM_PANE` 결합을 의도적으로 제거했고 `scripts/selfcheck.sh` 의 `workflow 경로는 터미널 환경과 무관` 검사가 그것을 잠그고 있습니다. 그 검사는 그대로 통과해야 합니다.
 
 - [ ] **Step 1: 실패하는 검사를 쓴다**
 
@@ -62,18 +66,24 @@
 ```bash
 head_ "에이전트별 저장 키"
 kt="$(mktemp -d)"
-key_of() { MOA_WORKFLOW_DIR="$kt/workflow" "$S/transition.sh" status | head -1; }
-a="$(CLAUDE_CODE_SESSION_ID=sess-aaa key_of)"
-b="$(CLAUDE_CODE_SESSION_ID=sess-bbb key_of)"
+# 이 검사는 hermetic 해야 합니다. selfcheck 는 보통 살아 있는 Claude 세션 안에서
+# 돌고, 그 셸에는 CLAUDE_CODE_SESSION_ID 가 이미 있습니다. 그것을 지우지 않으면
+# 우선순위에서 앞서므로 Codex 계층 검사가 항상 같은 키를 받아 거짓 실패합니다.
+key_of() {
+  env -u MOA_WORKFLOW_KEY -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID \
+    "$@" MOA_WORKFLOW_DIR="$kt/workflow" "$S/transition.sh" status | head -1
+}
+a="$(key_of CLAUDE_CODE_SESSION_ID=sess-aaa)"
+b="$(key_of CLAUDE_CODE_SESSION_ID=sess-bbb)"
 [ "$a" != "$b" ] \
   && ok "같은 cwd 라도 Claude 세션이 다르면 저장 키가 갈린다" \
   || bad "같은 cwd 의 두 Claude 세션이 같은 저장 키를 씁니다"
-c="$(CODEX_SESSION_ID=sess-ccc key_of)"
-d="$(CODEX_SESSION_ID=sess-ddd key_of)"
+c="$(key_of CODEX_SESSION_ID=sess-ccc)"
+d="$(key_of CODEX_SESSION_ID=sess-ddd)"
 [ "$c" != "$d" ] \
   && ok "같은 cwd 라도 Codex 세션이 다르면 저장 키가 갈린다" \
   || bad "같은 cwd 의 두 Codex 세션이 같은 저장 키를 씁니다"
-e="$(MOA_WORKFLOW_KEY=injected CLAUDE_CODE_SESSION_ID=sess-aaa key_of)"
+e="$(key_of MOA_WORKFLOW_KEY=injected CLAUDE_CODE_SESSION_ID=sess-aaa)"
 case "$e" in
   *injected*) ok "MOA_WORKFLOW_KEY 가 세션 env 보다 우선한다" ;;
   *) bad "MOA_WORKFLOW_KEY 주입이 무시됩니다" ;;
@@ -92,13 +102,11 @@ Expected: `❌ 같은 cwd 의 두 Claude 세션이 같은 저장 키를 씁니�
 
 ```bash
 run_key() {
-  local raw cwd_hash
-  cwd_hash="$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
+  local raw
   raw="${MOA_WORKFLOW_KEY:-}"
   [ -n "$raw" ] || raw="${CLAUDE_CODE_SESSION_ID:-}"
   [ -n "$raw" ] || raw="${CODEX_SESSION_ID:-}"
-  [ -n "$raw" ] || { [ -z "${TMUX_PANE:-}" ] || raw="pane${TMUX_PANE#%}-$cwd_hash"; }
-  [ -n "$raw" ] || raw="cwd-$cwd_hash"
+  [ -n "$raw" ] || raw="cwd-$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
   printf '%s' "$raw" | tr -c 'A-Za-z0-9._-' '_'
 }
 ```
@@ -110,6 +118,8 @@ Expected: `✅` 세 줄
 
 Run: `bash scripts/selfcheck.sh >/dev/null 2>&1; echo $?`
 Expected: `0`
+
+**두 명령 모두 env 를 손대지 않은 평범한 셸에서 돌려야 합니다.** 살아 있는 Claude 세션 안에서 그대로 돌려 0 이 나와야 통과입니다. `env -u ...` 를 앞에 붙여야만 통과한다면 검사가 hermetic 하지 않은 것입니다.
 
 - [ ] **Step 5: 커밋**
 
@@ -183,6 +193,25 @@ Expected: `❌ spool 파일이 비었습니다`
 # 이 파일의 함수는 어떤 경우에도 0 이 아닌 값으로 끝나지 않습니다.
 
 spool_file="$store/spool.jsonl"
+sent_file="$store/sent.jsonl"
+
+# 경로 헬퍼는 계측 저장 경로 전용이라 이 모듈에 둡니다. transition.sh 가 source 하므로
+# 기존 호출부는 그대로 동작합니다. transition.sh 에 있던 두 정의는 지웁니다.
+portable_path() {
+  case "$1" in
+    "$HOME") printf '%s' '$HOME' ;;
+    "$HOME"/*) printf '%s/%s' '$HOME' "${1#"$HOME"/}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+resolve_path() {
+  case "$1" in
+    '$HOME') printf '%s' "$HOME" ;;
+    '$HOME/'*) printf '%s/%s' "$HOME" "${1#\$HOME/}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 
 spool_append() {
   local table="$1" row="$2" tmp
@@ -195,14 +224,34 @@ spool_append() {
 spool_rows() {
   local table="$1"
   [ -r "$spool_file" ] || { printf '[]'; return 0; }
-  jq -sc --arg t "$table" '[.[] | select(.table == $t) | .row]' "$spool_file" 2>/dev/null \
+  jq -sc --arg t "$table" '
+    def primary_key:
+      if $t == "session" then .session_id
+      elif $t == "interval" then .interval_id
+      elif $t == "interval_skill" then (.interval_id + "\u0000" + .skill)
+      elif $t == "interval_subagent" then .agent_id
+      else null
+      end;
+    reduce (.[] | select(.table == $t) | .row) as $row
+      ({order:[], rows:{}};
+        ($row | primary_key) as $key
+        | if $key == null then .
+          else
+            if (.rows | has($key)) then . else .order += [$key] end
+            | .rows[$key] = ((.rows[$key] // {}) * $row)
+          end)
+    | [.order[] as $key | .rows[$key]]
+  ' "$spool_file" 2>/dev/null \
     || printf '[]'
   return 0
 }
 
+# 보낸 행은 지우지 않고 sent.jsonl 로 옮깁니다. 지우면 전송에 성공한 순간
+# metrics 가 빈 결과를 냅니다.
 spool_drop() {
   local table="$1" tmp
   [ -r "$spool_file" ] || return 0
+  jq -c --arg t "$table" 'select(.table == $t)' "$spool_file" >>"$sent_file" 2>/dev/null
   tmp="$(mktemp "$store/.spool.XXXXXX")" || return 0
   jq -c --arg t "$table" 'select(.table != $t)' "$spool_file" >"$tmp" 2>/dev/null \
     || { rm -f "$tmp"; return 0; }
@@ -219,6 +268,8 @@ spool_drop() {
 # shellcheck source=./telemetry.sh
 . "$here/scripts/telemetry.sh"
 ```
+
+그리고 `transition.sh` 에 있던 `portable_path()` 와 `resolve_path()` 정의 **둘을 지웁니다.** `telemetry.sh` 로 옮겼고 source 가 먼저 일어나므로 호출부는 그대로 동작합니다. 지우지 않으면 같은 이름이 두 번 정의됩니다.
 
 `close_active()` 안에서 `measurements` 에 `printf` 로 append 하던 블록(`ensure_measurements` 호출과 그 다음 `printf ... >>"$measurements"`)을 다음으로 바꿉니다.
 
@@ -250,10 +301,12 @@ spool_drop() {
 
 ```bash
 metrics)
-  [ -r "$spool_file" ] || die 5 "저장된 상태 계측이 없습니다: $spool_file"
-  jq -r 'select(.table == "interval") | .row
-    | [.state, .scope, .seconds, .input, .output, .started_at] | @tsv' "$spool_file" \
-    | column -t -s$'\t'
+  [ -r "$spool_file" ] || [ -r "$sent_file" ] \
+    || die 5 "저장된 상태 계측이 없습니다: $spool_file"
+  cat "$sent_file" "$spool_file" 2>/dev/null \
+    | jq -r 'select(.table == "interval") | .row
+        | [.state, .scope, .seconds, .input, .output, .started_at] | @tsv' \
+    | sort -k6 | column -t -s$'\t'
   ;;
 ```
 
@@ -285,7 +338,7 @@ spool_append session "$(jq -nc \
     harness_rev:$harness_rev,runtime_version:$runtime_version}')"
 ```
 
-`load_credentials` 는 Task 3에서 들어오며 `MOA_ACTOR` 를 설정합니다. `actor_of()` 가 그 값을 먼저 봅니다.
+`load_credentials` 는 Task 3에서 들어오며 `MOA_ACTOR` 를 설정합니다. **`hook-start` 는 `session` 행을 만들기 전에 `load_credentials` 를 먼저 불러야 합니다.** Task 3의 `push_spool` 이 그것을 부르지만 그 시점은 이 행을 만든 뒤라, 순서를 잡지 않으면 자격증명 파일의 `MOA_ACTOR` 가 늘 무시되고 `git config user.email` 로만 떨어집니다. Task 3에서 `load_credentials` 가 생기면 `hook-start` 첫머리에 한 줄을 넣습니다. Task 2 시점에는 그 함수가 없으므로 `command -v load_credentials >/dev/null 2>&1 && load_credentials` 로 방어합니다.
 
 - [ ] **Step 6: `hook-end` 가 `session` 행을 닫는다**
 
@@ -356,20 +409,67 @@ migrate_measurements_once() {
 }
 ```
 
-- [ ] **Step 9: 검사가 통과하는지 확인한다**
+- [ ] **Step 9: `measurements.tsv` 에 걸린 기존 단언 여덟을 옮긴다**
 
-Run: `bash scripts/selfcheck.sh 2>&1 | grep -A5 "spool 적재"`
-Expected: `✅` 네 줄
+`scripts/selfcheck.sh` 의 기존 검사 여덟이 `$mt/workflow/measurements.tsv` 를 `awk -F'\t'` 로 읽습니다. 이 Task 가 그 파일을 없애므로 **여덟 개가 전부 깨집니다.** 지우지 말고 같은 행위를 `spool.jsonl` 에 대해 단언하도록 옮깁니다. 이 검사들은 실제로 났던 오류를 재현하는 것이라 검증력을 잃으면 안 됩니다.
+
+TSV 열 번호 대응: `1 interval_id · 2 runtime · 3 session · 4 state · 5 scope · 6 started_at · 7 ended_at · 8 seconds · 9 input · 10 output · 11 cached · 12 cache_write · 13 cwd`.
+
+| 기존 `ok` 문구 | 옮긴 뒤 무엇을 단언하나 |
+| --- | --- |
+| 다음 상태 전환이 이전 Claude 구간을 저장 | spool 의 `interval` 행에 `session_id=="claude"`, `state=="writing-a-prd"`, `scope=="PRO-TEST"`, `input==15`, `output==3`, `cached==3`, `cache_write==4`, `interval_id` 가 32자리 hex |
+| Claude 세션 종료가 마지막 구간을 저장 | 같은 형태로 `state=="writing-project-docs"`, `input==2`, `output==1`, `cached==0`, `cache_write==0` |
+| 기존 계측을 보존하고 interval ID·worktree 경로 열을 추가 | `migrate_measurements_once` 가 옛 TSV 행(`session=="old"`)을 spool 로 옮기고 원본을 `measurements.tsv.migrated` 로 남긴다 |
+| 현재 12열 계측을 interval ID 형식으로 변환 | 12열 TSV(`session=="current"`)도 같은 경로로 이관된다 |
+| 상태 전이마다 다른 interval ID 생성 | `session_id=="claude"` 인 `interval` 행이 둘이고 `interval_id` 가 서로 다르다 |
+| Codex 상태 계측 한 행 저장 | `session_id=="codex"`, `state=="implementation"`, `scope=="APP-TEST"`, `input==15`, `output==5`, `cached==5`, `cache_write==1` |
+| 저장된 상태 계측 조회 | `transition.sh metrics` 출력에 `implementation` 이 있다 (변경 없음 — `metrics` 가 spool 과 sent 를 읽도록 이미 고쳤다) |
+| 옛 상태 파일이 계측을 오염시키지 않음 | spool 에 `session_id=="legacy"` 인 `interval` 행이 **없다** |
+
+예시 — 첫 항목의 옮긴 형태입니다. 나머지도 같은 모양으로 씁니다.
+
+```bash
+jq -e '
+  select(.table == "interval") | .row
+  | select(.session_id == "claude" and .state == "writing-a-prd" and .scope == "PRO-TEST")
+  | select(.input == 15 and .output == 3 and .cached == 3 and .cache_write == 4)
+  | select(.interval_id | test("^[0-9a-f]{32}$"))'   "$mt/workflow/spool.jsonl" >/dev/null 2>&1   && ok "다음 상태 전환이 이전 Claude 구간을 저장" || bad "Claude 상태 전환이 어긋납니다"
+```
+
+**`cwd` 를 검사하던 두 곳은 `cwd` 로 단언하지 않습니다.** 이 계획의 `interval` 행에는 `cwd` 열이 없습니다 — 스펙이 사람마다 클론 경로가 달라 집계 키가 못 된다는 이유로 `repo`·`branch` 로 대체했습니다. 대신 `session` 행에 `repo` 와 `branch` 가 실렸는지를 단언하는 검사 하나를 새로 둡니다. 경로 이식성은 기존의 별도 검사 `세션에는 사용자 홈 기준 경로만 저장` 이 계속 지킵니다.
+
+```bash
+jq -e 'select(.table == "session") | .row
+  | (.repo | type == "string") and (.branch | type == "string")' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "session 행이 repo·branch 로 작업 위치를 남긴다" \
+  || bad "session 행에 repo·branch 가 없습니다"
+```
+
+- [ ] **Step 10: 검사가 통과하는지 확인한다**
+
+Run: `bash scripts/selfcheck.sh 2>&1 | grep -A8 "spool 적재"`
+Expected: 그 절의 검사가 모두 `✅`. 정확한 줄 수는 단언하지 않습니다 — `jq -e` 의 마지막 값 의미 때문에 검사를 이벤트 시점별로 나눠야 할 수 있고, 그러면 한 덩어리로 붙어 나오지 않습니다.
 
 Run: `bash scripts/selfcheck.sh >/dev/null 2>&1; echo $?`
 Expected: `0`
 
-기존 계측이 이관됐는지도 봅니다.
+기존 계측 이관은 **실제 store 의 사본**에서 확인합니다. `migrate_measurements_once` 는 `hook-start` 에서만 돌고 `metrics` 는 그것을 유발하지 않습니다. 그리고 실제 store 에 대고 돌리면 사용자의 `measurements.tsv` 가 `.migrated` 로 바뀌므로, 아직 Task 3 의 전송이 없는 시점에 그렇게 하면 안 됩니다.
 
-Run: `bash scripts/transition.sh metrics | head -3`
-Expected: 상태 이름과 scope 가 있는 행이 나오고, `$HOME/.heymoa/workflow/measurements.tsv.migrated` 가 생겨 있습니다
+```bash
+cp -r "$HOME/.heymoa/workflow" /tmp/moa-migrate-check
+jq -nc '{hook_event_name:"SessionStart",session_id:"check",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR=/tmp/moa-migrate-check MOA_WORKFLOW_KEY=check \
+    bash scripts/transition.sh hook-start claude >/dev/null
+MOA_WORKFLOW_DIR=/tmp/moa-migrate-check MOA_WORKFLOW_KEY=check \
+  bash scripts/transition.sh metrics | head -3
+ls /tmp/moa-migrate-check/measurements.tsv.migrated
+rm -rf /tmp/moa-migrate-check
+```
 
-- [ ] **Step 10: 커밋**
+Expected: 상태 이름과 scope 가 있는 행이 나오고 `measurements.tsv.migrated` 가 사본 안에 생겨 있습니다. 사용자의 실제 `$HOME/.heymoa/workflow/measurements.tsv` 는 그대로입니다.
+
+- [ ] **Step 11: 커밋**
 
 ```bash
 git add scripts/telemetry.sh scripts/transition.sh scripts/selfcheck.sh
@@ -466,6 +566,16 @@ create policy anon_insert_session on session for insert to anon with check (true
 create policy anon_insert_interval on interval for insert to anon with check (true);
 create policy anon_insert_interval_skill on interval_skill for insert to anon with check (true);
 create policy anon_insert_interval_subagent on interval_subagent for insert to anon with check (true);
+
+create policy anon_select_session on session for select to anon using (true);
+create policy anon_select_interval on interval for select to anon using (true);
+create policy anon_select_interval_skill on interval_skill for select to anon using (true);
+create policy anon_select_interval_subagent on interval_subagent for select to anon using (true);
+
+create policy anon_update_session on session for update to anon using (true) with check (true);
+create policy anon_update_interval on interval for update to anon using (true) with check (true);
+create policy anon_update_interval_skill on interval_skill for update to anon using (true) with check (true);
+create policy anon_update_interval_subagent on interval_subagent for update to anon using (true) with check (true);
 ```
 
 외래키를 걸지 않습니다. spool 이 table 단위로 나뉘어 올라가므로 `interval` 보다 `interval_skill` 이 먼저 도착할 수 있습니다.
@@ -488,6 +598,29 @@ after="$(wc -l <"$mt/workflow/spool.jsonl" 2>/dev/null || printf 0)"
 [ "$before" = "$after" ] \
   && ok "전송하지 못한 spool 이 그대로 남는다" \
   || bad "전송 실패인데 spool 이 줄었습니다"
+
+head_ "전송이 실패하면 spool 이 그대로 남는다"
+# 자격증명이 없으면 push_spool 이 조기 반환하므로 실패 경로를 지나가지 않는다.
+# 자격증명은 있고 대상만 죽어 있어야 실제 실패 경로가 돈다. 이 검사가 없으면
+# "실패해도 spool 을 지운다"는 회귀를 새 검사가 스스로 잡지 못한다.
+fail_dir="$mt/pushfail"; mkdir -p "$fail_dir"
+printf '%s\n' '{"table":"interval","row":{"interval_id":"deadbeefdeadbeefdeadbeefdeadbeef","state":"x","scope":"y"}}' \
+  >"$fail_dir/spool.jsonl"
+before_fail="$(wc -l <"$fail_dir/spool.jsonl")"
+MOA_WORKFLOW_DIR="$fail_dir" MOA_WORKFLOW_KEY=pushfail \
+  MOA_SUPABASE_URL="http://127.0.0.1:1" MOA_SUPABASE_KEY=dummy \
+  "$S/transition.sh" flush >/dev/null 2>&1
+rc_fail=$?
+after_fail="$(wc -l <"$fail_dir/spool.jsonl")"
+[ "$rc_fail" = 0 ] \
+  && ok "대상이 죽어 있어도 flush 가 0 으로 끝난다" \
+  || bad "전송 실패에 flush 가 $rc_fail 로 죽습니다"
+[ "$before_fail" = "$after_fail" ] \
+  && ok "전송이 실패하면 spool 행이 남는다" \
+  || bad "전송에 실패했는데 spool 행이 사라졌습니다"
+[ ! -e "$fail_dir/sent.jsonl" ] \
+  && ok "전송 실패는 sent.jsonl 을 만들지 않는다" \
+  || bad "실패한 행이 sent.jsonl 로 넘어갔습니다"
 
 head_ "전송 실패에도 상태 전환이 된다"
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=push \
@@ -754,9 +887,11 @@ git commit -m "feat: 서브에이전트 구간을 부모 상태 구간에 매답
 head_ "부가 추출"
 et="$mt/enrich"; mkdir -p "$et"
 cat >"$et/tx.jsonl" <<'FIXTURE'
-{"timestamp":"2026-08-24T00:00:01Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
-{"timestamp":"2026-08-24T00:00:02Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
-{"timestamp":"2026-08-24T00:00:03Z","toolDenialKind":"user-rejected"}
+{"type":"summary","summary":"타임스탬프 없는 메타 레코드. 창에 들어오면 안 된다"}
+{"timestamp":"2026-08-24T00:00:00.500Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
+{"timestamp":"2026-08-24T00:00:02.100Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
+{"timestamp":"2026-08-24T00:00:03.900Z","toolDenialKind":"user-rejected"}
+{"timestamp":"2026-08-24T00:00:59.000Z","attributionSkill":"moa:should-not-appear","attributionPlugin":"moa","effort":"low","message":{"model":"other-model","usage":{"input_tokens":9,"output_tokens":9,"cache_read_input_tokens":9,"cache_creation_input_tokens":9}}}
 FIXTURE
 out="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
   store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
@@ -764,6 +899,21 @@ out="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
 printf '%s' "$out" | awk -F'\t' '$1=="claude-opus-5" && $2=="high" && $3==1 && $5=="ok" {exit 0} {exit 1}' \
   && ok "model·effort·denials 를 뽑고 enrichment 가 ok 다" \
   || bad "부가 추출 결과가 다릅니다: $out"
+
+# 창 경계. 시작 시각과 같은 초에 있는 밀리초 줄이 들어와야 하고, 창 밖의 줄은
+# 빠져야 한다. 이 둘이 없으면 시각 비교가 1초 밀려도 검사가 통과한다.
+MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  skill_rows claude "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z iv-1'
+jq -e 'select(.table == "interval_skill") | .row
+  | .skill == "moa:writing-a-plan" and .turns == 2' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "시작 경계와 같은 초의 밀리초 줄이 창에 들어온다" \
+  || bad "창이 1초 밀렸습니다 — 경계 줄을 놓쳤습니다"
+jq -e 'select(.table == "interval_skill") | .row | .skill == "moa:should-not-appear"' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && bad "창 밖의 줄이 들어왔습니다" \
+  || ok "창 밖의 줄은 빠진다"
 miss="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
   store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
   enrich_interval claude "'"$et"'/none.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
@@ -785,6 +935,10 @@ Expected: `❌ 부가 추출 결과가 다릅니다:` (함수가 없어 빈 출�
 
 - [ ] **Step 3: `telemetry.sh` 에 추출을 넣는다**
 
+**시각 비교를 초 단위로 맞춥니다.** transcript 의 `timestamp` 에는 밀리초가 있고(`2026-08-24T02:26:58.664Z`) `transition.sh` 의 `now()` 에는 없습니다(`2026-08-24T04:10:00Z`). 그대로 문자열 비교하면 `"...58.664Z" >= "...58Z"` 가 **거짓**이고 `<=` 는 **참**이라, 시작 경계와 같은 초의 줄은 빠지고 종료 경계와 같은 초의 줄은 들어옵니다. 창이 통째로 1초 밀립니다. 구간의 첫 턴이 잘리는데 새로 진입한 skill 의 `attributionSkill` 이 처음 나타나는 자리가 거기라, 짧은 구간에서는 skill 이 통째로 사라집니다.
+
+그래서 양쪽을 19자로 잘라 비교합니다. `timestamp` 가 없는 줄(요약·메타 레코드)은 `// ""` 로 빈 문자열이 되어 어떤 날짜보다 작으므로 자연히 빠집니다. `// "null"` 이 되면 `"n" > "2"` 라 오히려 전부 포함되니 `tostring` 을 쓰면 안 됩니다.
+
 ```bash
 enrich_interval() {
   local runtime="$1" tx="$2" from="$3" to="$4"
@@ -794,27 +948,29 @@ enrich_interval() {
     printf -- '-\t-\t0\t0\tfailed\n'; return 0
   fi
   if [ "$runtime" = codex ]; then
-    model="$(jq -r --arg f "$from" --arg t "$to" \
-      'select(.type=="turn_context" and .timestamp >= $f and .timestamp <= $t)
+    model="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+      'select(.type=="turn_context")
+       | select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
        | .payload.model // empty' "$tx" 2>/dev/null | tail -1)"
-    effort="$(jq -r --arg f "$from" --arg t "$to" \
-      'select(.type=="turn_context" and .timestamp >= $f and .timestamp <= $t)
+    effort="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+      'select(.type=="turn_context")
+       | select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
        | .payload.effort // empty' "$tx" 2>/dev/null | tail -1)"
     printf '%s\t%s\t0\t0\tnone\n' "${model:--}" "${effort:--}"
     return 0
   fi
-  model="$(jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t) | .message.model // empty' \
-    "$tx" 2>/dev/null | tail -1)"
-  effort="$(jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t) | .effort // empty' \
-    "$tx" 2>/dev/null | tail -1)"
-  denials="$(jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t and .toolDenialKind) | 1' \
-    "$tx" 2>/dev/null | wc -l | tr -d ' ')"
-  hook_errors="$(jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t and ((.hookErrors // 0) != 0)) | 1' \
-    "$tx" 2>/dev/null | wc -l | tr -d ' ')"
+  model="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | .message.model // empty' "$tx" 2>/dev/null | tail -1)"
+  effort="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | .effort // empty' "$tx" 2>/dev/null | tail -1)"
+  denials="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select(.toolDenialKind) | 1' "$tx" 2>/dev/null | wc -l | tr -d ' ')"
+  hook_errors="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select((.hookErrors // 0) != 0) | 1' "$tx" 2>/dev/null | wc -l | tr -d ' ')"
   if [ -n "$model" ] && [ -n "$effort" ]; then
     printf '%s\t%s\t%s\t%s\tok\n' "$model" "$effort" "${denials:-0}" "${hook_errors:-0}"
   else
@@ -828,8 +984,9 @@ skill_rows() {
   [ "$runtime" = claude ] || return 0
   tx="$(resolve_path "$tx")"
   [ "$tx" != "-" ] && [ -r "$tx" ] || return 0
-  jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t and .attributionSkill)
+  jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select(.attributionSkill)
      | [.attributionSkill, (.attributionPlugin // "-")] | @tsv' "$tx" 2>/dev/null \
     | sort | uniq -c | while read -r turns skill plugin; do
         [ -n "$skill" ] || continue
@@ -842,7 +999,9 @@ skill_rows() {
 }
 ```
 
-`resolve_path` 는 `transition.sh` 에 이미 있습니다. `telemetry.sh` 는 source 되므로 그대로 보입니다.
+`resolve_path` 는 Task 2에서 `telemetry.sh` 로 옮겼으므로 이 모듈 안에 있습니다.
+
+**알려진 한계**: 창의 양끝을 초 단위로 자르므로, 종료 시각과 같은 초에 있는 줄은 닫히는 구간과 다음 구간 양쪽에 들어갈 수 있습니다. 반대로 `< t` 로 엄격하게 자르면 모든 구간의 **마지막 턴**이 통째로 빠지는데, 그 턴은 그 구간이 실제로 한 일입니다. 경계 1초가 두 번 세어지는 쪽이 매 구간 마지막 턴을 잃는 쪽보다 낫다고 판단했습니다. `now()` 가 초 단위라 더 정밀하게는 못 자릅니다.
 
 - [ ] **Step 4: `close_active()` 가 부가 값을 싣게 한다**
 
