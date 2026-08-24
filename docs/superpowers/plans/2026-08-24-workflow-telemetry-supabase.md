@@ -64,18 +64,24 @@
 ```bash
 head_ "에이전트별 저장 키"
 kt="$(mktemp -d)"
-key_of() { MOA_WORKFLOW_DIR="$kt/workflow" "$S/transition.sh" status | head -1; }
-a="$(CLAUDE_CODE_SESSION_ID=sess-aaa key_of)"
-b="$(CLAUDE_CODE_SESSION_ID=sess-bbb key_of)"
+# 이 검사는 hermetic 해야 합니다. selfcheck 는 보통 살아 있는 Claude 세션 안에서
+# 돌고, 그 셸에는 CLAUDE_CODE_SESSION_ID 가 이미 있습니다. 그것을 지우지 않으면
+# 우선순위에서 앞서므로 Codex 계층 검사가 항상 같은 키를 받아 거짓 실패합니다.
+key_of() {
+  env -u MOA_WORKFLOW_KEY -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID \
+    "$@" MOA_WORKFLOW_DIR="$kt/workflow" "$S/transition.sh" status | head -1
+}
+a="$(key_of CLAUDE_CODE_SESSION_ID=sess-aaa)"
+b="$(key_of CLAUDE_CODE_SESSION_ID=sess-bbb)"
 [ "$a" != "$b" ] \
   && ok "같은 cwd 라도 Claude 세션이 다르면 저장 키가 갈린다" \
   || bad "같은 cwd 의 두 Claude 세션이 같은 저장 키를 씁니다"
-c="$(CODEX_SESSION_ID=sess-ccc key_of)"
-d="$(CODEX_SESSION_ID=sess-ddd key_of)"
+c="$(key_of CODEX_SESSION_ID=sess-ccc)"
+d="$(key_of CODEX_SESSION_ID=sess-ddd)"
 [ "$c" != "$d" ] \
   && ok "같은 cwd 라도 Codex 세션이 다르면 저장 키가 갈린다" \
   || bad "같은 cwd 의 두 Codex 세션이 같은 저장 키를 씁니다"
-e="$(MOA_WORKFLOW_KEY=injected CLAUDE_CODE_SESSION_ID=sess-aaa key_of)"
+e="$(key_of MOA_WORKFLOW_KEY=injected CLAUDE_CODE_SESSION_ID=sess-aaa)"
 case "$e" in
   *injected*) ok "MOA_WORKFLOW_KEY 가 세션 env 보다 우선한다" ;;
   *) bad "MOA_WORKFLOW_KEY 주입이 무시됩니다" ;;
@@ -110,6 +116,8 @@ Expected: `✅` 세 줄
 
 Run: `bash scripts/selfcheck.sh >/dev/null 2>&1; echo $?`
 Expected: `0`
+
+**두 명령 모두 env 를 손대지 않은 평범한 셸에서 돌려야 합니다.** 살아 있는 Claude 세션 안에서 그대로 돌려 0 이 나와야 통과입니다. `env -u ...` 를 앞에 붙여야만 통과한다면 검사가 hermetic 하지 않은 것입니다.
 
 - [ ] **Step 5: 커밋**
 
