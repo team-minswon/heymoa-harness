@@ -198,6 +198,7 @@ hook-start)
       workflow_key:$workflow_key,actor:$actor,repo:$repo,branch:$branch,
       harness_rev:$harness_rev,runtime_version:$runtime_version}')"
   context='공용 skill·rule의 경로는 설치된 플러그인 안에서 해석합니다. 단계형 작업을 시작하거나 다음 단계로 넘어가기 전에 transitioning-workflow-state 스킬로 state와 scope를 전환합니다. 단순 질의·읽기는 계측하지 않습니다. 개발 레포가 상태 목록을 정의했다면 해당 AGENTS.md를 따릅니다. 상태 실행기: $HOME/.heymoa/bin/moa-transition'
+  push_spool
   jq -n --arg context "$context" \
     '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$context}}'
   ;;
@@ -267,6 +268,7 @@ start)
       runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,seq:$seq,
       baseline:{input:$input,output:$output,cached:$cached,cacheWrite:$cacheWrite}}' \
     | atomic_json "$active"
+  push_spool
   printf '시작: %s · %s\n' "$state" "$scope"
   ;;
 
@@ -288,5 +290,10 @@ metrics)
     | sort -k6 | column -t -s$'\t'
   ;;
 
-*) die 2 "사용법: transition.sh start|hook-start|hook-end|status|metrics" ;;
+flush)
+  push_spool
+  printf 'spool: %s\n' "$([ -r "$spool_file" ] && wc -l <"$spool_file" || printf 0)"
+  ;;
+
+*) die 2 "사용법: transition.sh start|hook-start|hook-end|status|metrics|flush" ;;
 esac

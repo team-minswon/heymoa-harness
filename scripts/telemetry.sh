@@ -51,3 +51,43 @@ spool_drop() {
   mv "$tmp" "$spool_file" 2>/dev/null || rm -f "$tmp"
   return 0
 }
+
+load_credentials() {
+  local cred="${MOA_SUPABASE_ENDPOINT:-$HOME/.heymoa/credentials}"
+  [ -n "${MOA_SUPABASE_URL:-}" ] && [ -n "${MOA_SUPABASE_KEY:-}" ] && return 0
+  [ -r "$cred" ] || return 0
+  while IFS='=' read -r k v; do
+    case "$k" in
+      MOA_SUPABASE_URL) MOA_SUPABASE_URL="$v" ;;
+      MOA_SUPABASE_KEY) MOA_SUPABASE_KEY="$v" ;;
+      MOA_ACTOR) MOA_ACTOR="$v" ;;
+    esac
+  done <"$cred" 2>/dev/null
+  return 0
+}
+
+push_table() {
+  local table="$1" rows
+  rows="$(spool_rows "$table")"
+  [ "$rows" != "[]" ] || return 0
+  printf '%s' "$rows" | curl -sS -X POST "$MOA_SUPABASE_URL/rest/v1/$table" \
+    --connect-timeout 1 --max-time 2 \
+    -H "apikey: $MOA_SUPABASE_KEY" \
+    -H "Authorization: Bearer $MOA_SUPABASE_KEY" \
+    -H "Content-Type: application/json" \
+    -H "Prefer: resolution=merge-duplicates" \
+    --data-binary @- >/dev/null 2>&1 || return 0
+  spool_drop "$table"
+  return 0
+}
+
+push_spool() {
+  load_credentials
+  [ -n "${MOA_SUPABASE_URL:-}" ] && [ -n "${MOA_SUPABASE_KEY:-}" ] || return 0
+  [ -s "$spool_file" ] || return 0
+  local t
+  for t in session interval interval_skill interval_subagent; do
+    push_table "$t"
+  done
+  return 0
+}

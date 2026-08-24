@@ -357,6 +357,27 @@ jq -e 'select(.table == "interval") | .row.outcome | . == "transitioned" or . ==
 jq -e 'select(.table == "interval") | .row.seq | type == "number"' "$sp" >/dev/null 2>&1 \
   && ok "구간에 seq 가 실린다" || bad "seq 가 없습니다"
 
+head_ "자격증명이 없으면 전송을 건너뛴다"
+before="$(wc -l <"$mt/workflow/spool.jsonl" 2>/dev/null || printf 0)"
+MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=push \
+  MOA_SUPABASE_ENDPOINT="$mt/no-such-credentials" \
+  "$S/transition.sh" flush >/dev/null 2>&1
+rc=$?
+after="$(wc -l <"$mt/workflow/spool.jsonl" 2>/dev/null || printf 0)"
+[ "$rc" = 0 ] \
+  && ok "자격증명이 없어도 flush 가 0 으로 끝난다" \
+  || bad "자격증명이 없을 때 flush 가 $rc 로 죽습니다"
+[ "$before" = "$after" ] \
+  && ok "전송하지 못한 spool 이 그대로 남는다" \
+  || bad "전송 실패인데 spool 이 줄었습니다"
+
+head_ "전송 실패에도 상태 전환이 된다"
+MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=push \
+  MOA_SUPABASE_URL="http://127.0.0.1:1" MOA_SUPABASE_KEY=dummy \
+  "$S/transition.sh" start --state writing-a-plan --scope APP-1 >/dev/null 2>&1 \
+  && ok "전송 대상이 죽어 있어도 start 가 성공한다" \
+  || bad "전송 실패가 상태 전환을 막습니다"
+
 printf '%s\n' \
   '{"message":{"usage":{"input_tokens":2,"output_tokens":1}}}' \
   >>"$claude_transcript"
