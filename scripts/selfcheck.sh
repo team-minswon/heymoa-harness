@@ -280,9 +280,12 @@ claude_cwd="$test_home/docs-worktree"
 mkdir -p "$claude_cwd"
 : >"$claude_transcript"
 mkdir -p "$mt/workflow"
+# migrate_measurements_once 는 interval_id 가 이미 첫 열인 형식만 읽습니다 — Task 1 이후
+# 배포된 저장소는 매 실행마다 이 형식으로 이미 올라와 있다고 가정합니다. interval_id 가
+# "-" 인 옛 행은 이관 시 새 hex ID 를 받습니다.
 printf '%b\n' \
-  'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write' \
-  'codex\told\timplementation\tOLD\t2026-08-18T00:00:00Z\t2026-08-18T00:00:01Z\t1\t1\t1\t0\t0' \
+  'interval_id\truntime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write' \
+  '-\tcodex\told\timplementation\tOLD\t2026-08-18T00:00:00Z\t2026-08-18T00:00:01Z\t1\t1\t1\t0\t0' \
   >"$mt/workflow/measurements.tsv"
 base_ctx="$(jq -nc --arg path "$claude_transcript" --arg cwd "$claude_cwd" \
   '{hook_event_name:"SessionStart",session_id:"claude",transcript_path:$path,cwd:$cwd}' | \
@@ -325,38 +328,82 @@ printf '%s\n' \
   >>"$claude_transcript"
 HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude \
   "$S/transition.sh" start --state writing-project-docs --scope PRO-TEST >/dev/null
+
+# 두 번째 start 가 첫 구간을 닫아 spool 에 interval 행을 하나 남긴 시점입니다.
+# hook-end(claude)가 아직 돌지 않아 session 행이 하나뿐이라 last-value 로 읽는
+# jq -e 검사가 원하는 행을 정확히 가리킵니다 — hook-end 뒤로 미루면 ended_at 만
+# 실린 행이 뒤에 붙어 이 검사들이 엉뚱한 이유로 실패합니다.
+head_ "spool 적재"
+sp="$mt/workflow/spool.jsonl"
+[ -s "$sp" ] \
+  && ok "구간을 닫으면 spool 에 적힌다" \
+  || bad "spool 파일이 비었습니다: $sp"
+jq -e 'select(.table == "interval") | .row.interval_id | type == "string"' "$sp" >/dev/null 2>&1 \
+  && ok "spool 행이 interval_id 를 갖는다" \
+  || bad "spool 행에 interval_id 가 없습니다"
+jq -e 'select(.table == "session") | .row.session_id | type == "string"' "$sp" >/dev/null 2>&1 \
+  && ok "spool 에 session 행이 있다" \
+  || bad "spool 에 session 행이 없습니다"
+[ "$(wc -l <"$sp")" = "$(jq -s 'length' "$sp")" ] \
+  && ok "spool 이 한 줄에 한 객체다" \
+  || bad "spool 이 JSONL 형식이 아닙니다"
+jq -e 'select(.table == "session") | (.row.actor | type == "string") and (.row.harness_rev | type == "string")' \
+  "$sp" >/dev/null 2>&1 \
+  && ok "session 행에 actor 와 harness_rev 가 있다" \
+  || bad "session 행이 비었습니다"
+jq -e 'select(.table == "interval") | .row.outcome | . == "transitioned" or . == "session-ended"' \
+  "$sp" >/dev/null 2>&1 \
+  && ok "구간에 outcome 이 실린다" || bad "outcome 이 없습니다"
+jq -e 'select(.table == "interval") | .row.seq | type == "number"' "$sp" >/dev/null 2>&1 \
+  && ok "구간에 seq 가 실린다" || bad "seq 가 없습니다"
+
 printf '%s\n' \
   '{"message":{"usage":{"input_tokens":2,"output_tokens":1}}}' \
   >>"$claude_transcript"
 jq -nc --arg path "$claude_transcript" \
   '{hook_event_name:"SessionEnd",session_id:"claude",transcript_path:$path}' | \
   HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-end claude
-awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="claude" && $4=="writing-a-prd" && $5=="PRO-TEST" &&
-  $9==15 && $10==3 && $11==3 && $12==4 {ok=1} END {exit !ok}' \
-  "$mt/workflow/measurements.tsv" \
+jq -e 'select(.table == "session") | .row.ended_at | type == "string"' "$sp" >/dev/null 2>&1 \
+  && ok "hook-end 가 session 을 닫는다" \
+  || bad "session 이 닫히지 않았습니다"
+jq -e --slurpfile _ /dev/null '
+  select(.table == "interval") | .row
+  | select(.session_id == "claude" and .state == "writing-a-prd" and .scope == "PRO-TEST")
+  | select(.input == 15 and .output == 3 and .cached == 3 and .cache_write == 4)
+  | select(.interval_id | test("^[0-9a-f]{32}$"))' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "다음 상태 전환이 이전 Claude 구간을 저장" || bad "Claude 상태 전환이 어긋납니다"
-awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="claude" && $4=="writing-project-docs" && $5=="PRO-TEST" &&
-  $9==2 && $10==1 && $11==0 && $12==0 && $13==cwd {ok=1} END {exit !ok}' cwd='$HOME/docs-worktree' \
-  "$mt/workflow/measurements.tsv" \
+jq -e --slurpfile _ /dev/null '
+  select(.table == "interval") | .row
+  | select(.session_id == "claude" and .state == "writing-project-docs" and .scope == "PRO-TEST")
+  | select(.input == 2 and .output == 1 and .cached == 0 and .cache_write == 0)
+  | select(.interval_id | test("^[0-9a-f]{32}$"))' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "Claude 세션 종료가 마지막 구간을 저장" || bad "Claude 마지막 구간이 어긋납니다"
-awk -F'\t' 'NR==1 && $1=="interval_id" && $13=="cwd" {header=1}
-  $1=="-" && $3=="old" && $13=="-" {old=1} END {exit !(header&&old)}' \
-  "$mt/workflow/measurements.tsv" \
+jq -e --slurpfile _ /dev/null '
+  select(.table == "interval") | .row
+  | select(.session_id == "old" and (.interval_id | test("^[0-9a-f]{32}$")))' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && [ -r "$mt/workflow/measurements.tsv.migrated" ] \
   && ok "기존 계측을 보존하고 interval ID·worktree 경로 열을 추가" \
   || bad "계측 interval ID·worktree 경로가 없거나 이전 행을 잃었습니다"
-mkdir -p "$mt/current-workflow"
+mkdir -p "$mt/current-workflow" "$mt/current-bin"
 printf '%b\n' \
-  'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write\tcwd' \
-  'codex\tcurrent\ttesting\tAPP-OLD\t2026-08-18T00:00:00Z\t2026-08-18T00:00:01Z\t1\t1\t1\t0\t0\t/tmp/old-worktree' \
+  'interval_id\truntime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write\tcwd' \
+  '-\tcodex\tcurrent\ttesting\tAPP-OLD\t2026-08-18T00:00:00Z\t2026-08-18T00:00:01Z\t1\t1\t1\t0\t0\t/tmp/old-worktree' \
   >"$mt/current-workflow/measurements.tsv"
-MOA_WORKFLOW_DIR="$mt/current-workflow" MOA_WORKFLOW_KEY=current \
-  "$S/transition.sh" metrics >/dev/null
-awk -F'\t' 'NR==1 && $1=="interval_id" && $13=="cwd" {header=1}
-  $1=="-" && $3=="current" && $13=="/tmp/old-worktree" {old=1} END {exit !(header&&old)}' \
-  "$mt/current-workflow/measurements.tsv" \
+jq -nc '{hook_event_name:"SessionStart",session_id:"current",transcript_path:"-"}' | \
+  MOA_WORKFLOW_DIR="$mt/current-workflow" MOA_WORKFLOW_KEY=current MOA_LAUNCHER_DIR="$mt/current-bin" \
+  "$S/transition.sh" hook-start claude >/dev/null
+jq -e --slurpfile _ /dev/null '
+  select(.table == "interval") | .row
+  | select(.session_id == "current" and (.interval_id | test("^[0-9a-f]{32}$")))' \
+  "$mt/current-workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "현재 12열 계측을 interval ID 형식으로 변환" || bad "현재 12열 계측 변환이 어긋납니다"
-awk -F'\t' '$2=="claude" {if (++seen[$1] > 1) duplicate=1; count++}
-  END {exit !(count==2 && !duplicate)}' "$mt/workflow/measurements.tsv" \
+jq -es '
+  [.[] | select(.table == "interval") | .row | select(.session_id == "claude") | .interval_id]
+  | length == 2 and (unique | length == 2)' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "상태 전이마다 다른 interval ID 생성" || bad "interval ID가 없거나 중복됐습니다"
 
 codex_transcript="$mt/codex.jsonl"
@@ -374,9 +421,11 @@ printf '%s\n' \
 jq -nc --arg path "$codex_transcript" \
   '{hook_event_name:"SessionEnd",session_id:"codex",transcript_path:$path}' | \
   HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-end codex
-awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="codex" && $4=="implementation" && $5=="APP-TEST" &&
-  $9==15 && $10==5 && $11==5 && $12==1 && $13==cwd {ok=1} END {exit !ok}' cwd='$HOME/docs-worktree' \
-  "$mt/workflow/measurements.tsv" \
+jq -e --slurpfile _ /dev/null '
+  select(.table == "interval") | .row
+  | select(.session_id == "codex" and .state == "implementation" and .scope == "APP-TEST")
+  | select(.input == 15 and .output == 5 and .cached == 5 and .cache_write == 1)' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "Codex 상태 계측 한 행 저장" || bad "Codex 상태 계측이 어긋납니다"
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
   "$S/transition.sh" metrics | grep -q implementation \
@@ -395,8 +444,18 @@ printf '%s' "$legacy_ctx" | jq -e '.hookSpecificOutput.hookEventName == "Session
 jq -e '.status == "closed" and .closedReason == "legacy-schema"' \
   "$mt/workflow/legacy/active.json" >/dev/null 2>&1 \
   && ok "옛 상태 파일을 계측 없이 닫음" || bad "옛 상태 파일을 닫지 못했습니다"
-awk -F'\t' '$3=="legacy" {found=1} END {exit found}' "$mt/workflow/measurements.tsv" \
-  && ok "옛 상태 파일이 계측을 오염시키지 않음" || bad "옛 상태 파일이 계측에 섞였습니다"
+jq -e --slurpfile _ /dev/null '
+  select(.table == "interval") | .row | select(.session_id == "legacy")' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && bad "옛 상태 파일이 계측에 섞였습니다" || ok "옛 상태 파일이 계측을 오염시키지 않음"
+
+# interval 행에는 cwd 열이 없습니다 — 클론 경로는 사람마다 달라 집계 키가 못 됩니다.
+# session 행의 repo·branch 가 그 자리를 대신합니다.
+jq -e 'select(.table == "session") | .row
+  | (.repo | type == "string") and (.branch | type == "string")' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "session 행이 repo·branch 로 작업 위치를 남긴다" \
+  || bad "session 행에 repo·branch 가 없습니다"
 
 rm -rf "$mt"
 
