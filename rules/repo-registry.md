@@ -7,8 +7,8 @@
 호출 위치마다 달라질 수 있습니다.
 
 ```bash
-<플러그인 루트>/scripts/repo-context.sh              # 전부
-<플러그인 루트>/scripts/repo-context.sh MOA_VERIFY   # 하나만
+$HOME/.heymoa/moa/scripts/repo-context.sh              # 전부
+$HOME/.heymoa/moa/scripts/repo-context.sh MOA_VERIFY   # 하나만
 ```
 
 ## 레포 판정
@@ -46,7 +46,7 @@ Git remote URL을 먼저 확인합니다. worktree 디렉터리 이름은 브랜
   병합은 integration branch에서 `--ff-only`로 마칩니다. PRO 전체를 squash하지 않아 APP별
   commit 기록을 유지합니다.
 - 로컬 worktree 병합은 target worktree에서
-  `<플러그인 루트>/scripts/merge-worktree.sh <source-worktree>`로 실행합니다. Git hook은
+  `$HOME/.heymoa/moa/scripts/merge-worktree.sh <source-worktree>`로 실행합니다. Git hook은
   fast-forward를 빠짐없이 막지 못하므로 병합 관문으로 사용하지 않습니다.
 - PR 제목 `[APP-{n}] {title}` — 제목은 명사형으로 작성
 - PR 본문 `Closes APP-{n}`

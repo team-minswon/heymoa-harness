@@ -40,11 +40,17 @@ atomic_json() {
 }
 
 register_launcher() {
-  local script name
+  local script name target tmp
   mkdir -p "$launcher_dir" || die 2 "workflow 실행 폴더를 만들 수 없습니다: $launcher_dir"
-  for script in docs-commit docs-read merge-worktree repo-context transition; do
+  for script in docs-commit docs-read install merge-worktree repo-context transition; do
     name="moa-$script"
-    ln -sfn "$here/scripts/$script.sh" "$launcher_dir/$name" \
+    [ "$script" != install ] || name=moa-setup
+    target="$here/scripts/$script.sh"
+    tmp="$(mktemp "$launcher_dir/.launcher.XXXXXX")" \
+      || die 2 "workflow 실행 진입점을 만들지 못했습니다: $launcher_dir/$name"
+    printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$target" >"$tmp"
+    chmod 755 "$tmp"
+    mv "$tmp" "$launcher_dir/$name" \
       || die 2 "workflow 실행 진입점을 등록하지 못했습니다: $launcher_dir/$name"
   done
   ln -sfn "$here" "$install_root/moa" \
@@ -168,6 +174,10 @@ mode="${1:-status}"
 [ $# -eq 0 ] || shift
 
 case "$mode" in
+register-launchers)
+  register_launcher
+  printf '등록: %s\n' "$launcher_dir"
+  ;;
 hook-start)
   command -v load_credentials >/dev/null 2>&1 && load_credentials
   runtime="${1:-unknown}"

@@ -7,7 +7,7 @@
 - **저장**: 현재 코드 레포의 `MOA_PLAN_PATH`입니다. 실제 경로는
   `repo-context.sh MOA_PLAN_PATH`로 받고 `{n}`과 `{slug}`만 치환합니다. `plan.md` 외의
   보조 문서는 같은 이슈 폴더의 `docs/` 아래에 둡니다.
-- **양식**: `<플러그인 루트>/skills/writing-a-plan/references/plan.md`를 그대로
+- **양식**: `$HOME/.heymoa/moa/skills/writing-a-plan/references/plan.md`를 그대로
   씁니다. 같은 APP와 slug의 plan이 있으면 새 파일을 만들지 않고 그 파일을 고칩니다.
 - **동기화**: docs에서 읽은 spec의 ref·경로·SHA, Linear 이슈 번호, 레지스트리의
   브랜치 base·검증 명령을 plan 머리에 기록합니다. 이후 spec SHA가 달라지면 plan을
@@ -17,7 +17,7 @@
 **spec 이 없으면 쓰지 않습니다.** 첫 동작이 그 확인입니다.
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh --spec APP-123
+$HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123
 ```
 
 `exit 5` 면 멈추고 "`/moa:decide spec APP-123` 이 먼저입니다"라고 알립니다.
@@ -26,7 +26,7 @@ spec 없이 plan을 쓰면 검토할 설계 기준이 없어 이슈 본문을 �
 `--sha`로 **읽은 SHA를 확인하고** plan 머리에 기록합니다.
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh --sha
+$HOME/.heymoa/moa/scripts/docs-read.sh --sha
 ```
 
 ## spec PR 이 아직 안 머지됐을 때
@@ -36,7 +36,7 @@ spec 없이 plan을 쓰면 검토할 설계 기준이 없어 이슈 본문을 �
 어디서 읽었는지가 남으면 나중에 대조가 됩니다.
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh --ref docs/app-123/<slug> --spec APP-123
+$HOME/.heymoa/moa/scripts/docs-read.sh --ref docs/app-123/<slug> --spec APP-123
 ```
 
 브랜치는 열린 spec PR에서 확인하며 추측하지 않습니다.
@@ -72,7 +72,7 @@ plan은 spec을 현재 레포의 구현 계획으로 구체화합니다. 그대�
 양식은 같은 폴더의 `plan.md`입니다. 저장 경로는 레지스트리가 정합니다.
 
 ```bash
-<플러그인 루트>/scripts/repo-context.sh MOA_PLAN_PATH
+$HOME/.heymoa/moa/scripts/repo-context.sh MOA_PLAN_PATH
 # docs/issues/APP-{n}-{slug}/plan.md
 ```
 
@@ -118,7 +118,7 @@ server, web, ai의 기본 경로는 `APP 브랜치 → PRO 브랜치 → dev`입
 APP를 합치기 전에는 최신 base로 rebase하고 해당 APP 검증을 통과합니다. squash commit에는
 APP 번호를 남깁니다. PRO를 dev에 합치기 전에는 최신 dev로 rebase하고 레포의 전체
 `MOA_VERIFY`를 통과합니다. PR을 쓰는 레포는 `Rebase and merge`, PR을 쓰지 않는 레포는
-target worktree에서 `<플러그인 루트>/scripts/merge-worktree.sh <source-worktree>`로
+target worktree에서 `$HOME/.heymoa/moa/scripts/merge-worktree.sh <source-worktree>`로
 마칩니다. PRO 전체를 squash하지 않습니다. 그래야 APP별 squash commit이 dev 기록에도
 각각 남습니다.
 

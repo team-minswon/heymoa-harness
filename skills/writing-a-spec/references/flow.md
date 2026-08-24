@@ -14,7 +14,7 @@ spec은 팀이 함께 검토하는 정본이므로 **docs 레포에 저장합니
 - **저장**: docs 레포의
   `projects/PRO-<번호>-<이름>/spec/APP-<번호>/spec.md`입니다. 프로젝트 폴더는
   `docs-read.sh --project`로 찾고, `docs-commit.sh` worktree에서 PR로 합칩니다.
-- **양식**: `<플러그인 루트>/skills/writing-a-spec/references/spec.md`를 그대로
+- **양식**: `$HOME/.heymoa/moa/skills/writing-a-spec/references/spec.md`를 그대로
   씁니다. 같은 APP의 spec이 있으면 새 파일을 만들지 않고 그 파일을 고칩니다.
 - **동기화**: Linear 이슈·댓글과 머지된 PRD를 입력으로 읽고, 읽은 docs ref와 SHA를
   spec 머리에 남깁니다. spec PR을 열면 이슈에 결정 요약과 PR 링크를 댓글 하나로
@@ -24,9 +24,9 @@ spec은 팀이 함께 검토하는 정본이므로 **docs 레포에 저장합니
 ## 1. 문맥을 모읍니다
 
 ```bash
-<플러그인 루트>/scripts/repo-context.sh
-<플러그인 루트>/scripts/docs-read.sh --prd PRO-15
-<플러그인 루트>/scripts/docs-read.sh --sha
+$HOME/.heymoa/moa/scripts/repo-context.sh
+$HOME/.heymoa/moa/scripts/docs-read.sh --prd PRO-15
+$HOME/.heymoa/moa/scripts/docs-read.sh --sha
 ```
 
 읽는 것: 이슈 본문과 댓글 · 그 프로젝트의 PRD · 건드릴 계약
@@ -53,10 +53,10 @@ spec은 팀이 함께 검토하는 정본이므로 **docs 레포에 저장합니
 
 ## 3. worktree를 준비합니다
 
-docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`<플러그인 루트>/rules/reading-docs.md`).
+docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`$HOME/.heymoa/moa/rules/reading-docs.md`).
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --prepare --branch docs/app-123/tool-approval
+$HOME/.heymoa/moa/scripts/docs-commit.sh --prepare --branch docs/app-123/tool-approval
 # → MOA_DOCS_WT=… MOA_DOCS_BRANCH=… MOA_DOCS_BASE=…
 ```
 
@@ -70,7 +70,7 @@ docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`<플러그인
 경로는 이렇게 얻습니다.
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh --project PRO-15
+$HOME/.heymoa/moa/scripts/docs-read.sh --project PRO-15
 # → projects/PRO-15-관측-스택-Grafana-이관
 ```
 
@@ -99,7 +99,7 @@ docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`<플러그인
 ## 5. PR을 엽니다
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --finish \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --finish \
   --branch docs/app-123/tool-approval \
   --title "[APP-123] 도구 승인 UX 설계" \
   --body-file <본문 파일>
@@ -116,7 +116,7 @@ docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`<플러그인
 ## 6. 남깁니다
 
 이슈에 **② 설계 확정** 댓글 하나를 답기 직전에
-`<플러그인 루트>/skills/picking-up-an-issue/references/tracking.md`의 댓글 규칙만 읽습니다.
+`$HOME/.heymoa/moa/skills/picking-up-an-issue/references/tracking.md`의 댓글 규칙만 읽습니다.
 무엇을 정했고 무엇을 일부러 안 했나, 그리고 spec PR 링크. 존댓말입니다.
 
 spec PR이 main에 병합된 뒤 실행할 `/moa:plan APP-123`을 안내하고 멈춥니다. 리뷰 브랜치

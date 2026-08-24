@@ -10,7 +10,7 @@ description: Use when a HeyMoa Linear issue (APP-nnn) is decided but its design 
 
 1. spec 작성 조건과 정본 경계를 확인할 때 `references/rules.md`를 읽습니다.
 2. 문맥 수집부터 PR 생성까지 진행할 때 `references/flow.md`를 읽습니다.
-3. 파일을 쓰기 직전에 `<플러그인 루트>/rules/writing-style.md`와 `references/spec.md`를
+3. 파일을 쓰기 직전에 `$HOME/.heymoa/moa/rules/writing-style.md`와 `references/spec.md`를
    읽습니다.
 4. 설계 확정 댓글을 작성할 때만 `picking-up-an-issue/references/tracking.md`를 읽습니다.
 

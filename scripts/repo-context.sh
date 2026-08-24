@@ -21,6 +21,16 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 registry="$here/registry/repos.json"
 
+# 설치 위자드가 저장한 경로만 허용 목록으로 읽습니다. config를 source하면 값에 든
+# 셸 문법까지 실행될 수 있으므로 사용하지 않습니다. 명시한 env가 저장값보다 우선합니다.
+if [ -r "${MOA_CONFIG_ENDPOINT:-$HOME/.heymoa/config}" ]; then
+  while IFS='=' read -r config_key config_value; do
+    case "$config_key" in
+      MOA_DOCS_ROOT) [ -n "${MOA_DOCS_ROOT:-}" ] || MOA_DOCS_ROOT="$config_value" ;;
+    esac
+  done <"${MOA_CONFIG_ENDPOINT:-$HOME/.heymoa/config}"
+fi
+
 die() { printf '%s\n' "$2" >&2; exit "$1"; }
 
 command -v jq >/dev/null 2>&1 || die 2 "jq 가 필요합니다."

@@ -10,7 +10,7 @@ docs 레포는 `scripts/docs-read.sh`로만 읽습니다. Read 도구로 `../doc
 1. 현재 레포와 docs 위치를 확인합니다.
 
    ```bash
-   <플러그인 루트>/scripts/repo-context.sh
+   $HOME/.heymoa/moa/scripts/repo-context.sh
    ```
 
    `exit 3`은 현재 레포가 레지스트리에 없다는 뜻이고, `exit 4`는 docs 레포를 찾지
@@ -19,14 +19,14 @@ docs 레포는 `scripts/docs-read.sh`로만 읽습니다. Read 도구로 `../doc
 2. 목적에 맞는 명령 하나로 읽습니다.
 
    ```bash
-   <플러그인 루트>/scripts/docs-read.sh --sha [경로]
-   <플러그인 루트>/scripts/docs-read.sh --ls [경로/]
-   <플러그인 루트>/scripts/docs-read.sh --cat <파일>
-   <플러그인 루트>/scripts/docs-read.sh --project PRO-15
-   <플러그인 루트>/scripts/docs-read.sh --prd PRO-15
-   <플러그인 루트>/scripts/docs-read.sh --spec APP-123
-   <플러그인 루트>/scripts/docs-read.sh --spec-path APP-123
-   <플러그인 루트>/scripts/docs-read.sh --ref docs/pro-31/<slug> --prd PRO-31
+   $HOME/.heymoa/moa/scripts/docs-read.sh --sha [경로]
+   $HOME/.heymoa/moa/scripts/docs-read.sh --ls [경로/]
+   $HOME/.heymoa/moa/scripts/docs-read.sh --cat <파일>
+   $HOME/.heymoa/moa/scripts/docs-read.sh --project PRO-15
+   $HOME/.heymoa/moa/scripts/docs-read.sh --prd PRO-15
+   $HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123
+   $HOME/.heymoa/moa/scripts/docs-read.sh --spec-path APP-123
+   $HOME/.heymoa/moa/scripts/docs-read.sh --ref docs/pro-31/<slug> --prd PRO-31
    ```
 
 3. stderr에 출력된 `docs <ref> @ <SHA>`를 확인합니다. spec과 plan처럼 나중에 원문과

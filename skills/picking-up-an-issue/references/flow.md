@@ -19,7 +19,7 @@
 ## 현재 레포를 확인합니다
 
 ```bash
-<플러그인 루트>/scripts/repo-context.sh
+$HOME/.heymoa/moa/scripts/repo-context.sh
 ```
 
 `MOA_REPO`·`MOA_LINEAR_LABEL`·`MOA_ISSUE_HINT`·`MOA_NOTE` 를 씁니다.
@@ -49,11 +49,11 @@
 | docs | 이 이슈의 `spec.md` (있으면) |
 | 현재 레포 | `docs/issues/APP-nnn-*/plan.md` (있으면) |
 
-docs 는 `docs-read.sh` 로만 읽습니다 (`<플러그인 루트>/rules/reading-docs.md`).
+docs 는 `docs-read.sh` 로만 읽습니다 (`$HOME/.heymoa/moa/rules/reading-docs.md`).
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh --spec APP-123     # 없으면 exit 5
-<플러그인 루트>/scripts/docs-read.sh --prd PRO-15
+$HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123     # 없으면 exit 5
+$HOME/.heymoa/moa/scripts/docs-read.sh --prd PRO-15
 ```
 
 **댓글을 반드시 읽습니다.** 착수 댓글에 이미 진단이 적혀 있는 경우가 있고, 그걸

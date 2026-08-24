@@ -25,6 +25,13 @@ for f in "$S"/*.sh; do
   bash -n "$f" 2>/dev/null && ok "$(basename "$f")" || bad "$(basename "$f") 문법 오류"
 done
 
+head_ "설치 위자드"
+if "$S/setup-selfcheck.sh" >/dev/null 2>&1; then
+  ok "설치·설정·검사·재실행"
+else
+  bad "설치 위자드 시나리오가 실패했습니다"
+fi
+
 head_ "플러그인 구조"
 command -v claude >/dev/null 2>&1 && {
   claude plugin validate "$here" >/dev/null 2>&1 \

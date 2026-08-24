@@ -18,10 +18,10 @@
 
 ```bash
 ref=docs/pro-31/<영문-slug>
-project_dir="$(<플러그인 루트>/scripts/docs-read.sh --ref "$ref" --project PRO-31)"
-<플러그인 루트>/scripts/docs-read.sh --ref "$ref" --prd PRO-31
-<플러그인 루트>/scripts/docs-read.sh --ref "$ref" --cat "$project_dir/docs/README.md"
-<플러그인 루트>/scripts/docs-read.sh --ref "$ref" --ls "$project_dir/docs/"
+project_dir="$($HOME/.heymoa/moa/scripts/docs-read.sh --ref "$ref" --project PRO-31)"
+$HOME/.heymoa/moa/scripts/docs-read.sh --ref "$ref" --prd PRO-31
+$HOME/.heymoa/moa/scripts/docs-read.sh --ref "$ref" --cat "$project_dir/docs/README.md"
+$HOME/.heymoa/moa/scripts/docs-read.sh --ref "$ref" --ls "$project_dir/docs/"
 ```
 
 목록에 나온 프로젝트 문서는 같은 `--ref "$ref" --cat <경로>`로 각각 읽습니다. 열린 질문 중
@@ -38,7 +38,7 @@ project_dir="$(<플러그인 루트>/scripts/docs-read.sh --ref "$ref" --project
 ## 3. 같은 docs 브랜치에 씁니다
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --prepare \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --prepare \
   --branch docs/pro-31/<영문-slug>
 ```
 
@@ -51,7 +51,7 @@ project_dir="$(<플러그인 루트>/scripts/docs-read.sh --ref "$ref" --project
 PR에는 PRD, 프로젝트 보조 문서, 이슈 초안, 의존 관계가 함께 들어가야 합니다.
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --finish \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --finish \
   --branch docs/pro-31/<영문-slug> \
   --title "PRO-31 <프로젝트 이름> 기획과 이슈 초안" \
   --body-file <PR 본문 파일>

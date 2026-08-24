@@ -88,8 +88,8 @@ save_issue(id="APP-125", blockedBy=["APP-124"])
 ## 브랜치 계층
 
 ```bash
-<플러그인 루트>/scripts/repo-context.sh MOA_PROJECT_BRANCHES
-<플러그인 루트>/scripts/repo-context.sh MOA_BRANCH_HIERARCHY
+$HOME/.heymoa/moa/scripts/repo-context.sh MOA_PROJECT_BRANCHES
+$HOME/.heymoa/moa/scripts/repo-context.sh MOA_BRANCH_HIERARCHY
 ```
 
 | 조건 | 자식의 base |

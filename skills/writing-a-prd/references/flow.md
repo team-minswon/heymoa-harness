@@ -19,8 +19,8 @@ flowchart LR
 ## 1. 근거와 결정 인계를 확인합니다
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh --sha
-<플러그인 루트>/scripts/docs-read.sh --cat projects/prd-template.md
+$HOME/.heymoa/moa/scripts/docs-read.sh --sha
+$HOME/.heymoa/moa/scripts/docs-read.sh --cat projects/prd-template.md
 ```
 
 근거를 읽기 전에 `transitioning-workflow-state` 스킬로 `writing-a-prd`, `PRO-31`을
@@ -36,7 +36,7 @@ flowchart LR
 ## 2. 번호와 이름을 정합니다
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh --ls projects/ \
+$HOME/.heymoa/moa/scripts/docs-read.sh --ls projects/ \
   | sed -n 's|^projects/PRO-\([0-9]*\)-.*|\1|p' | sort -n | tail -1
 ```
 
@@ -46,7 +46,7 @@ flowchart LR
 ## 3. PRD를 씁니다
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --prepare \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --prepare \
   --branch docs/pro-31/<영문-slug>
 ```
 
@@ -70,7 +70,7 @@ Mermaid는 사용자 흐름이나 프로젝트 경계를 글보다 명확하게 
 ## 5. checkpoint를 남기고 인계합니다
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --checkpoint \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --checkpoint \
   --branch docs/pro-31/<영문-slug> \
   --title "PRO-31 <프로젝트 이름> PRD"
 ```

@@ -10,8 +10,8 @@
 ## 1. 세션과 main 병합을 확인합니다
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh --project PRO-31
-<플러그인 루트>/scripts/docs-read.sh --sha
+$HOME/.heymoa/moa/scripts/docs-read.sh --project PRO-31
+$HOME/.heymoa/moa/scripts/docs-read.sh --sha
 ```
 
 문서를 읽기 전에 `transitioning-workflow-state` 스킬로 `opening-a-project`, `PRO-31`을
@@ -89,9 +89,9 @@ Source: PRO-31-I01 · docs projects/PRO-31-<이름>/docs/issues/PRO-31-I01-<slug
 `issue-map.md`의 `미발행`만 APP 번호 링크로 바꿉니다. 검토된 초안 본문은 고치지 않습니다.
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --prepare \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --prepare \
   --branch docs/pro-31/linear-ids
-<플러그인 루트>/scripts/docs-commit.sh --finish \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --finish \
   --branch docs/pro-31/linear-ids \
   --title "PRO-31 Linear 이슈 번호 연결"
 ```

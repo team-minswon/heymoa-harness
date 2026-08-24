@@ -14,7 +14,7 @@
 인계에 기록된 docs 브랜치에서 PRD를 읽습니다.
 
 ```bash
-<플러그인 루트>/scripts/docs-read.sh \
+$HOME/.heymoa/moa/scripts/docs-read.sh \
   --ref docs/pro-31/<영문-slug> --prd PRO-31
 ```
 
@@ -35,7 +35,7 @@ PRD의 변화와 열린 질문을 `catalog.md`에 대조합니다. 선택 결과
 ## 3. 같은 worktree를 엽니다
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --prepare \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --prepare \
   --branch docs/pro-31/<영문-slug>
 ```
 
@@ -52,7 +52,7 @@ PRD의 변화와 열린 질문을 `catalog.md`에 대조합니다. 선택 결과
 있으면 반영한 뒤 다시 보여줍니다. 확인 전에는 완료를 선언하지 않습니다.
 
 ```bash
-<플러그인 루트>/scripts/docs-commit.sh --checkpoint \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --checkpoint \
   --branch docs/pro-31/<영문-slug> \
   --title "PRO-31 프로젝트 보조 문서"
 ```
