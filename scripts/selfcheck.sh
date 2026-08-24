@@ -213,7 +213,7 @@ fi
 head_ "한글 경로가 살아 나온다 (core.quotepath)"
 # 안 붙이면 projects/ 매치가 144 → 1로 줄지만 성공으로 처리됩니다.
 n="$("$S/docs-read.sh" --ls projects/ 2>/dev/null | wc -l | tr -d ' ')"
-k="$("$S/docs-read.sh" --ls projects/ 2>/dev/null | grep -c '[가-힣]')"
+k="$("$S/docs-read.sh" --ls projects/ 2>/dev/null | LC_ALL=C grep -c '[^ -~]')"
 [ "${n:-0}" -gt 100 ] && ok "projects/ 아래 $n 건" || bad "projects/ 가 $n 건뿐입니다 — quotepath 를 놓쳤습니다"
 [ "${k:-0}" -gt 0 ]   && ok "한글 경로 $k 건이 그대로" || bad "한글 경로가 이스케이프됐습니다"
 
