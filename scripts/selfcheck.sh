@@ -407,6 +407,26 @@ printf '%s\n' \
 jq -nc --arg path "$claude_transcript" \
   '{hook_event_name:"SessionEnd",session_id:"claude",transcript_path:$path}' | \
   HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-end claude
+
+head_ "upsert 행 병합"
+session_rows="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"; spool_rows session')"
+printf '%s' "$session_rows" | jq -e '
+  length == ([.[].session_id] | unique | length)
+  and (map(select(.session_id == "claude")) | length == 1)' >/dev/null 2>&1 \
+  && ok "같은 session_id 는 전송 전에 한 행으로 합친다" \
+  || bad "같은 session_id 가 한 upsert 배치에 중복됩니다"
+printf '%s' "$session_rows" | jq -e '
+  map(select(.session_id == "claude"))[0]
+  | (.actor | type == "string") and (.started_at | type == "string")
+    and (.ended_at | type == "string")' >/dev/null 2>&1 \
+  && ok "session 종료 행이 시작 메타데이터를 보존한다" \
+  || bad "session 종료 행이 시작 메타데이터를 잃습니다"
+[ "$(grep -c '^create policy anon_select_' "$here/db/schema.sql")" = 4 ] \
+  && [ "$(grep -c '^create policy anon_update_' "$here/db/schema.sql")" = 4 ] \
+  && ok "upsert 에 필요한 SELECT·UPDATE 정책이 있다" \
+  || bad "upsert 에 필요한 SELECT·UPDATE 정책이 없습니다"
+
 jq -e 'select(.table == "session") | .row.ended_at | type == "string"' "$sp" >/dev/null 2>&1 \
   && ok "hook-end 가 session 을 닫는다" \
   || bad "session 이 닫히지 않았습니다"

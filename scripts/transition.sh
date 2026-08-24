@@ -174,10 +174,6 @@ hook-start)
   register_launcher
   migrate_measurements_once
   close_active session-ended
-  jq -n --arg runtime "$runtime" --arg sessionId "$session_id" \
-    --arg transcriptPath "$transcript" --arg cwd "$cwd" --arg at "$(now)" \
-    '{version:1,runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,startedAt:$at}' \
-    | atomic_json "$session"
   repo_ctx_cached=""
   repo_ctx() {
     [ -n "$repo_ctx_cached" ] || repo_ctx_cached="$("$here/scripts/repo-context.sh" 2>/dev/null || printf '')"
@@ -187,9 +183,10 @@ hook-start)
     [ -n "${MOA_ACTOR:-}" ] && { printf '%s' "$MOA_ACTOR"; return 0; }
     git config user.email 2>/dev/null || printf 'unknown'
   }
-  spool_append session "$(jq -nc \
+  started_at="$(now)"
+  session_row="$(jq -nc \
     --arg session_id "$session_id" --arg runtime "$runtime" \
-    --arg started_at "$(now)" --arg workflow_key "$(run_key)" \
+    --arg started_at "$started_at" --arg workflow_key "$(run_key)" \
     --arg actor "$(actor_of)" \
     --arg repo "$(repo_ctx MOA_REPO)" --arg branch "$(repo_ctx MOA_BRANCH)" \
     --arg harness_rev "$(git -C "$here" rev-parse --short HEAD 2>/dev/null || printf '-')" \
@@ -197,6 +194,13 @@ hook-start)
     '{session_id:$session_id,runtime:$runtime,started_at:$started_at,
       workflow_key:$workflow_key,actor:$actor,repo:$repo,branch:$branch,
       harness_rev:$harness_rev,runtime_version:$runtime_version}')"
+  jq -n --arg runtime "$runtime" --arg sessionId "$session_id" \
+    --arg transcriptPath "$transcript" --arg cwd "$cwd" --arg at "$started_at" \
+    --argjson telemetry "$session_row" \
+    '{version:1,runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,
+      cwd:$cwd,startedAt:$at,telemetry:$telemetry}' \
+    | atomic_json "$session"
+  spool_append session "$session_row"
   context='공용 skill·rule의 경로는 설치된 플러그인 안에서 해석합니다. 단계형 작업을 시작하거나 다음 단계로 넘어가기 전에 transitioning-workflow-state 스킬로 state와 scope를 전환합니다. 단순 질의·읽기는 계측하지 않습니다. 개발 레포가 상태 목록을 정의했다면 해당 AGENTS.md를 따릅니다. 상태 실행기: $HOME/.heymoa/bin/moa-transition'
   push_spool
   jq -n --arg context "$context" \
@@ -214,9 +218,13 @@ hook-end)
     fi
   fi
   close_active session-ended
-  spool_append session "$(jq -nc \
-    --arg session_id "$(jq -r '.sessionId // "-"' "$session" 2>/dev/null)" \
-    --arg ended_at "$(now)" '{session_id:$session_id,ended_at:$ended_at}')"
+  ended_at="$(now)"
+  session_row="$(jq -c --arg ended_at "$ended_at" \
+    '(.telemetry // {session_id:(.sessionId // "-")}) + {ended_at:$ended_at}' \
+    "$session" 2>/dev/null)" \
+    || session_row="$(jq -nc --arg session_id "-" --arg ended_at "$ended_at" \
+      '{session_id:$session_id,ended_at:$ended_at}')"
+  spool_append session "$session_row"
   ;;
 
 start)

@@ -20,6 +20,8 @@
 - **hook 안에서 네트워크를 쓰지 않습니다.** Codex `SessionEnd`는 기본 1초·최대 3초이고 초과 설정은 3초로 잘립니다. 전송은 `moa-transition start`와 `SessionStart`에서만 합니다.
 - 전송 실패는 모두 `return 0`입니다. `transition.sh`는 어떤 경우에도 세션을 막지 않습니다.
 - 기본키는 `interval_id`, `session_id`, `agent_id`이고 upsert 헤더는 `Prefer: resolution=merge-duplicates`입니다.
+- 한 배치의 같은 기본키는 전송 전에 한 행으로 합치고, session 종료 행은 시작 메타데이터를 함께 보냅니다.
+- upsert 충돌 갱신을 위해 네 테이블의 anon `SELECT`·`UPDATE` 정책을 둡니다.
 - 전송 타임아웃은 `--connect-timeout 1 --max-time 2`입니다.
 - 로컬 경로는 `portable_path()`로 `$HOME`을 치환해 저장합니다. 기존 동작을 유지합니다.
 - 검증은 `bash scripts/selfcheck.sh`입니다. 종료 코드 0이 통과, 1이 실패입니다.
@@ -222,7 +224,24 @@ spool_append() {
 spool_rows() {
   local table="$1"
   [ -r "$spool_file" ] || { printf '[]'; return 0; }
-  jq -sc --arg t "$table" '[.[] | select(.table == $t) | .row]' "$spool_file" 2>/dev/null \
+  jq -sc --arg t "$table" '
+    def primary_key:
+      if $t == "session" then .session_id
+      elif $t == "interval" then .interval_id
+      elif $t == "interval_skill" then (.interval_id + "\u0000" + .skill)
+      elif $t == "interval_subagent" then .agent_id
+      else null
+      end;
+    reduce (.[] | select(.table == $t) | .row) as $row
+      ({order:[], rows:{}};
+        ($row | primary_key) as $key
+        | if $key == null then .
+          else
+            if (.rows | has($key)) then . else .order += [$key] end
+            | .rows[$key] = ((.rows[$key] // {}) * $row)
+          end)
+    | [.order[] as $key | .rows[$key]]
+  ' "$spool_file" 2>/dev/null \
     || printf '[]'
   return 0
 }
@@ -547,6 +566,16 @@ create policy anon_insert_session on session for insert to anon with check (true
 create policy anon_insert_interval on interval for insert to anon with check (true);
 create policy anon_insert_interval_skill on interval_skill for insert to anon with check (true);
 create policy anon_insert_interval_subagent on interval_subagent for insert to anon with check (true);
+
+create policy anon_select_session on session for select to anon using (true);
+create policy anon_select_interval on interval for select to anon using (true);
+create policy anon_select_interval_skill on interval_skill for select to anon using (true);
+create policy anon_select_interval_subagent on interval_subagent for select to anon using (true);
+
+create policy anon_update_session on session for update to anon using (true) with check (true);
+create policy anon_update_interval on interval for update to anon using (true) with check (true);
+create policy anon_update_interval_skill on interval_skill for update to anon using (true) with check (true);
+create policy anon_update_interval_subagent on interval_subagent for update to anon using (true) with check (true);
 ```
 
 외래키를 걸지 않습니다. spool 이 table 단위로 나뉘어 올라가므로 `interval` 보다 `interval_skill` 이 먼저 도착할 수 있습니다.

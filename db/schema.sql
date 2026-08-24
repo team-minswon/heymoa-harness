@@ -67,3 +67,13 @@ create policy anon_insert_session on session for insert to anon with check (true
 create policy anon_insert_interval on interval for insert to anon with check (true);
 create policy anon_insert_interval_skill on interval_skill for insert to anon with check (true);
 create policy anon_insert_interval_subagent on interval_subagent for insert to anon with check (true);
+
+create policy anon_select_session on session for select to anon using (true);
+create policy anon_select_interval on interval for select to anon using (true);
+create policy anon_select_interval_skill on interval_skill for select to anon using (true);
+create policy anon_select_interval_subagent on interval_subagent for select to anon using (true);
+
+create policy anon_update_session on session for update to anon using (true) with check (true);
+create policy anon_update_interval on interval for update to anon using (true) with check (true);
+create policy anon_update_interval_skill on interval_skill for update to anon using (true) with check (true);
+create policy anon_update_interval_subagent on interval_subagent for update to anon using (true) with check (true);

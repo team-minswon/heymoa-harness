@@ -34,7 +34,24 @@ spool_append() {
 spool_rows() {
   local table="$1"
   [ -r "$spool_file" ] || { printf '[]'; return 0; }
-  jq -sc --arg t "$table" '[.[] | select(.table == $t) | .row]' "$spool_file" 2>/dev/null \
+  jq -sc --arg t "$table" '
+    def primary_key:
+      if $t == "session" then .session_id
+      elif $t == "interval" then .interval_id
+      elif $t == "interval_skill" then (.interval_id + "\u0000" + .skill)
+      elif $t == "interval_subagent" then .agent_id
+      else null
+      end;
+    reduce (.[] | select(.table == $t) | .row) as $row
+      ({order:[], rows:{}};
+        ($row | primary_key) as $key
+        | if $key == null then .
+          else
+            if (.rows | has($key)) then . else .order += [$key] end
+            | .rows[$key] = ((.rows[$key] // {}) * $row)
+          end)
+    | [.order[] as $key | .rows[$key]]
+  ' "$spool_file" 2>/dev/null \
     || printf '[]'
   return 0
 }

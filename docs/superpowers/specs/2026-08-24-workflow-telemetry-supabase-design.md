@@ -169,6 +169,10 @@ create table if not exists interval_subagent (
   cache_write      bigint,
   ingested_at      timestamptz default now()
 );
+
+-- upsert 는 충돌 시 기존 행을 읽고 갱신하므로 anon 에 SELECT·UPDATE 도 허용합니다.
+-- 세 명이 쓰는 내부 계측이며 접근 통제는 이 설계의 목표가 아닙니다.
+-- 실제 정책 전체는 db/schema.sql 이 정본입니다.
 ```
 
 테이블 사이에 외래키를 걸지 않습니다. spool 이 table 단위로 올라가므로 `interval_skill` 이 자기 `interval` 보다 먼저 도착할 수 있고, 외래키가 있으면 그 행이 거부됩니다. 참조 무결성보다 적재가 막히지 않는 쪽을 택했습니다.
@@ -254,6 +258,10 @@ push_table() {
   프로세스가 죽었을 때 행이 사라집니다.
 - `interval_id`, `session_id`, `agent_id`가 기본키이고 `resolution=merge-duplicates`이므로
   같은 행을 여러 번 보내도 안전합니다.
+- 같은 기본키의 로컬 행은 전송 직전에 하나로 합칩니다. 특히 `session` 시작·종료 행을
+  한 요청에 중복으로 보내지 않고, 종료 행도 시작 시 기록한 actor·repo·runtime을 보존합니다.
+- 충돌 병합이 실제로 동작하도록 네 테이블에 anon `SELECT`·`UPDATE` 정책을 둡니다.
+  세 명이 쓰는 내부 도구이므로 읽기 차단보다 적재 성공을 우선합니다.
 - **hook 안에서는 보내지 않습니다.** `SessionEnd`와 `SubagentStop`은 spool에 적기만 합니다.
   전송 시점은 아래 `### 예산과 전송 시점`에 있습니다.
 - `moa-transition flush`를 별도 명령으로 둡니다. spool이 밀렸을 때 손으로 밀어 넣는 용도입니다.
