@@ -102,7 +102,7 @@ hook은 payload로 실제 `session_id`를 받으므로, 4번으로 떨어진 경
 ## 스키마
 
 ```sql
-create table session (
+create table if not exists session (
   session_id       text primary key,
   workflow_key     text,          -- 위 신원 표에서 실제로 쓰인 키
   actor            text,
@@ -116,9 +116,9 @@ create table session (
   ingested_at      timestamptz default now()
 );
 
-create table interval (
+create table if not exists interval (
   interval_id      text primary key,   -- openssl rand -hex 16, 이미 생성 중
-  session_id       text references session,
+  session_id       text,
   schema_version   int,
   seq              int,                -- 세션 내 순번
   state            text,
@@ -139,17 +139,17 @@ create table interval (
   ingested_at      timestamptz default now()
 );
 
-create table interval_skill (
-  interval_id      text references interval,
+create table if not exists interval_skill (
+  interval_id      text,
   skill            text,               -- moa:writing-a-spec
   plugin           text,               -- moa | superpowers
   turns            int,
   primary key (interval_id, skill)
 );
 
-create table interval_subagent (
+create table if not exists interval_subagent (
   agent_id         text primary key,   -- payload agent_id. 생성된 thread ID 와 같다
-  interval_id      text references interval,
+  interval_id      text,
   turn_id          text,
   agent_type       text,               -- payload agent_type
   started_at       timestamptz,
@@ -162,6 +162,8 @@ create table interval_subagent (
   ingested_at      timestamptz default now()
 );
 ```
+
+테이블 사이에 외래키를 걸지 않습니다. spool 이 table 단위로 올라가므로 `interval_skill` 이 자기 `interval` 보다 먼저 도착할 수 있고, 외래키가 있으면 그 행이 거부됩니다. 참조 무결성보다 적재가 막히지 않는 쪽을 택했습니다.
 
 `prev_state`는 저장하지 않습니다. `lag(state) over (partition by session_id order by seq)`로
 나오고, 저장하면 `seq` 정렬과 어긋날 여지만 생깁니다.

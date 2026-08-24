@@ -570,6 +570,29 @@ after="$(wc -l <"$mt/workflow/spool.jsonl" 2>/dev/null || printf 0)"
   && ok "전송하지 못한 spool 이 그대로 남는다" \
   || bad "전송 실패인데 spool 이 줄었습니다"
 
+head_ "전송이 실패하면 spool 이 그대로 남는다"
+# 자격증명이 없으면 push_spool 이 조기 반환하므로 실패 경로를 지나가지 않는다.
+# 자격증명은 있고 대상만 죽어 있어야 실제 실패 경로가 돈다. 이 검사가 없으면
+# "실패해도 spool 을 지운다"는 회귀를 새 검사가 스스로 잡지 못한다.
+fail_dir="$mt/pushfail"; mkdir -p "$fail_dir"
+printf '%s\n' '{"table":"interval","row":{"interval_id":"deadbeefdeadbeefdeadbeefdeadbeef","state":"x","scope":"y"}}' \
+  >"$fail_dir/spool.jsonl"
+before_fail="$(wc -l <"$fail_dir/spool.jsonl")"
+MOA_WORKFLOW_DIR="$fail_dir" MOA_WORKFLOW_KEY=pushfail \
+  MOA_SUPABASE_URL="http://127.0.0.1:1" MOA_SUPABASE_KEY=dummy \
+  "$S/transition.sh" flush >/dev/null 2>&1
+rc_fail=$?
+after_fail="$(wc -l <"$fail_dir/spool.jsonl")"
+[ "$rc_fail" = 0 ] \
+  && ok "대상이 죽어 있어도 flush 가 0 으로 끝난다" \
+  || bad "전송 실패에 flush 가 $rc_fail 로 죽습니다"
+[ "$before_fail" = "$after_fail" ] \
+  && ok "전송이 실패하면 spool 행이 남는다" \
+  || bad "전송에 실패했는데 spool 행이 사라졌습니다"
+[ ! -e "$fail_dir/sent.jsonl" ] \
+  && ok "전송 실패는 sent.jsonl 을 만들지 않는다" \
+  || bad "실패한 행이 sent.jsonl 로 넘어갔습니다"
+
 head_ "전송 실패에도 상태 전환이 된다"
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=push \
   MOA_SUPABASE_URL="http://127.0.0.1:1" MOA_SUPABASE_KEY=dummy \
