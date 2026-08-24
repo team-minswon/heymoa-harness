@@ -435,10 +435,20 @@ Expected: `✅` 네 줄
 Run: `bash scripts/selfcheck.sh >/dev/null 2>&1; echo $?`
 Expected: `0`
 
-기존 계측이 이관됐는지도 봅니다.
+기존 계측 이관은 **실제 store 의 사본**에서 확인합니다. `migrate_measurements_once` 는 `hook-start` 에서만 돌고 `metrics` 는 그것을 유발하지 않습니다. 그리고 실제 store 에 대고 돌리면 사용자의 `measurements.tsv` 가 `.migrated` 로 바뀌므로, 아직 Task 3 의 전송이 없는 시점에 그렇게 하면 안 됩니다.
 
-Run: `bash scripts/transition.sh metrics | head -3`
-Expected: 상태 이름과 scope 가 있는 행이 나오고, `$HOME/.heymoa/workflow/measurements.tsv.migrated` 가 생겨 있습니다
+```bash
+cp -r "$HOME/.heymoa/workflow" /tmp/moa-migrate-check
+jq -nc '{hook_event_name:"SessionStart",session_id:"check",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR=/tmp/moa-migrate-check MOA_WORKFLOW_KEY=check \
+    bash scripts/transition.sh hook-start claude >/dev/null
+MOA_WORKFLOW_DIR=/tmp/moa-migrate-check MOA_WORKFLOW_KEY=check \
+  bash scripts/transition.sh metrics | head -3
+ls /tmp/moa-migrate-check/measurements.tsv.migrated
+rm -rf /tmp/moa-migrate-check
+```
+
+Expected: 상태 이름과 scope 가 있는 행이 나오고 `measurements.tsv.migrated` 가 사본 안에 생겨 있습니다. 사용자의 실제 `$HOME/.heymoa/workflow/measurements.tsv` 는 그대로입니다.
 
 - [ ] **Step 11: 커밋**
 
