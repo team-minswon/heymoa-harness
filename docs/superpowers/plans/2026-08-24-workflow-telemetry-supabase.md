@@ -825,9 +825,11 @@ git commit -m "feat: 서브에이전트 구간을 부모 상태 구간에 매답
 head_ "부가 추출"
 et="$mt/enrich"; mkdir -p "$et"
 cat >"$et/tx.jsonl" <<'FIXTURE'
-{"timestamp":"2026-08-24T00:00:01Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
-{"timestamp":"2026-08-24T00:00:02Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
-{"timestamp":"2026-08-24T00:00:03Z","toolDenialKind":"user-rejected"}
+{"type":"summary","summary":"타임스탬프 없는 메타 레코드. 창에 들어오면 안 된다"}
+{"timestamp":"2026-08-24T00:00:00.500Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
+{"timestamp":"2026-08-24T00:00:02.100Z","attributionSkill":"moa:writing-a-plan","attributionPlugin":"moa","effort":"high","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
+{"timestamp":"2026-08-24T00:00:03.900Z","toolDenialKind":"user-rejected"}
+{"timestamp":"2026-08-24T00:00:59.000Z","attributionSkill":"moa:should-not-appear","attributionPlugin":"moa","effort":"low","message":{"model":"other-model","usage":{"input_tokens":9,"output_tokens":9,"cache_read_input_tokens":9,"cache_creation_input_tokens":9}}}
 FIXTURE
 out="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
   store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
@@ -835,6 +837,21 @@ out="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
 printf '%s' "$out" | awk -F'\t' '$1=="claude-opus-5" && $2=="high" && $3==1 && $5=="ok" {exit 0} {exit 1}' \
   && ok "model·effort·denials 를 뽑고 enrichment 가 ok 다" \
   || bad "부가 추출 결과가 다릅니다: $out"
+
+# 창 경계. 시작 시각과 같은 초에 있는 밀리초 줄이 들어와야 하고, 창 밖의 줄은
+# 빠져야 한다. 이 둘이 없으면 시각 비교가 1초 밀려도 검사가 통과한다.
+MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  skill_rows claude "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z iv-1'
+jq -e 'select(.table == "interval_skill") | .row
+  | .skill == "moa:writing-a-plan" and .turns == 2' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "시작 경계와 같은 초의 밀리초 줄이 창에 들어온다" \
+  || bad "창이 1초 밀렸습니다 — 경계 줄을 놓쳤습니다"
+jq -e 'select(.table == "interval_skill") | .row | .skill == "moa:should-not-appear"' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && bad "창 밖의 줄이 들어왔습니다" \
+  || ok "창 밖의 줄은 빠진다"
 miss="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
   store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
   enrich_interval claude "'"$et"'/none.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
@@ -856,6 +873,10 @@ Expected: `❌ 부가 추출 결과가 다릅니다:` (함수가 없어 빈 출�
 
 - [ ] **Step 3: `telemetry.sh` 에 추출을 넣는다**
 
+**시각 비교를 초 단위로 맞춥니다.** transcript 의 `timestamp` 에는 밀리초가 있고(`2026-08-24T02:26:58.664Z`) `transition.sh` 의 `now()` 에는 없습니다(`2026-08-24T04:10:00Z`). 그대로 문자열 비교하면 `"...58.664Z" >= "...58Z"` 가 **거짓**이고 `<=` 는 **참**이라, 시작 경계와 같은 초의 줄은 빠지고 종료 경계와 같은 초의 줄은 들어옵니다. 창이 통째로 1초 밀립니다. 구간의 첫 턴이 잘리는데 새로 진입한 skill 의 `attributionSkill` 이 처음 나타나는 자리가 거기라, 짧은 구간에서는 skill 이 통째로 사라집니다.
+
+그래서 양쪽을 19자로 잘라 비교합니다. `timestamp` 가 없는 줄(요약·메타 레코드)은 `// ""` 로 빈 문자열이 되어 어떤 날짜보다 작으므로 자연히 빠집니다. `// "null"` 이 되면 `"n" > "2"` 라 오히려 전부 포함되니 `tostring` 을 쓰면 안 됩니다.
+
 ```bash
 enrich_interval() {
   local runtime="$1" tx="$2" from="$3" to="$4"
@@ -865,27 +886,29 @@ enrich_interval() {
     printf -- '-\t-\t0\t0\tfailed\n'; return 0
   fi
   if [ "$runtime" = codex ]; then
-    model="$(jq -r --arg f "$from" --arg t "$to" \
-      'select(.type=="turn_context" and .timestamp >= $f and .timestamp <= $t)
+    model="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+      'select(.type=="turn_context")
+       | select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
        | .payload.model // empty' "$tx" 2>/dev/null | tail -1)"
-    effort="$(jq -r --arg f "$from" --arg t "$to" \
-      'select(.type=="turn_context" and .timestamp >= $f and .timestamp <= $t)
+    effort="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+      'select(.type=="turn_context")
+       | select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
        | .payload.effort // empty' "$tx" 2>/dev/null | tail -1)"
     printf '%s\t%s\t0\t0\tnone\n' "${model:--}" "${effort:--}"
     return 0
   fi
-  model="$(jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t) | .message.model // empty' \
-    "$tx" 2>/dev/null | tail -1)"
-  effort="$(jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t) | .effort // empty' \
-    "$tx" 2>/dev/null | tail -1)"
-  denials="$(jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t and .toolDenialKind) | 1' \
-    "$tx" 2>/dev/null | wc -l | tr -d ' ')"
-  hook_errors="$(jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t and ((.hookErrors // 0) != 0)) | 1' \
-    "$tx" 2>/dev/null | wc -l | tr -d ' ')"
+  model="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | .message.model // empty' "$tx" 2>/dev/null | tail -1)"
+  effort="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | .effort // empty' "$tx" 2>/dev/null | tail -1)"
+  denials="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select(.toolDenialKind) | 1' "$tx" 2>/dev/null | wc -l | tr -d ' ')"
+  hook_errors="$(jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select((.hookErrors // 0) != 0) | 1' "$tx" 2>/dev/null | wc -l | tr -d ' ')"
   if [ -n "$model" ] && [ -n "$effort" ]; then
     printf '%s\t%s\t%s\t%s\tok\n' "$model" "$effort" "${denials:-0}" "${hook_errors:-0}"
   else
@@ -899,8 +922,9 @@ skill_rows() {
   [ "$runtime" = claude ] || return 0
   tx="$(resolve_path "$tx")"
   [ "$tx" != "-" ] && [ -r "$tx" ] || return 0
-  jq -r --arg f "$from" --arg t "$to" \
-    'select(.timestamp >= $f and .timestamp <= $t and .attributionSkill)
+  jq -r --arg f "${from:0:19}" --arg t "${to:0:19}" \
+    'select(((.timestamp // "")[0:19]) >= $f and ((.timestamp // "")[0:19]) <= $t)
+     | select(.attributionSkill)
      | [.attributionSkill, (.attributionPlugin // "-")] | @tsv' "$tx" 2>/dev/null \
     | sort | uniq -c | while read -r turns skill plugin; do
         [ -n "$skill" ] || continue
@@ -913,7 +937,9 @@ skill_rows() {
 }
 ```
 
-`resolve_path` 는 `transition.sh` 에 이미 있습니다. `telemetry.sh` 는 source 되므로 그대로 보입니다.
+`resolve_path` 는 Task 2에서 `telemetry.sh` 로 옮겼으므로 이 모듈 안에 있습니다.
+
+**알려진 한계**: 창의 양끝을 초 단위로 자르므로, 종료 시각과 같은 초에 있는 줄은 닫히는 구간과 다음 구간 양쪽에 들어갈 수 있습니다. 반대로 `< t` 로 엄격하게 자르면 모든 구간의 **마지막 턴**이 통째로 빠지는데, 그 턴은 그 구간이 실제로 한 일입니다. 경계 1초가 두 번 세어지는 쪽이 매 구간 마지막 턴을 잃는 쪽보다 낫다고 판단했습니다. `now()` 가 초 단위라 더 정밀하게는 못 자릅니다.
 
 - [ ] **Step 4: `close_active()` 가 부가 값을 싣게 한다**
 
