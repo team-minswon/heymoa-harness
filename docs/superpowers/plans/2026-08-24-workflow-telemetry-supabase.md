@@ -410,7 +410,7 @@ TSV 열 번호 대응: `1 interval_id · 2 runtime · 3 session · 4 state · 5 
 예시 — 첫 항목의 옮긴 형태입니다. 나머지도 같은 모양으로 씁니다.
 
 ```bash
-jq -e --slurpfile _ /dev/null '
+jq -e '
   select(.table == "interval") | .row
   | select(.session_id == "claude" and .state == "writing-a-prd" and .scope == "PRO-TEST")
   | select(.input == 15 and .output == 3 and .cached == 3 and .cache_write == 4)
@@ -429,8 +429,8 @@ jq -e 'select(.table == "session") | .row
 
 - [ ] **Step 10: 검사가 통과하는지 확인한다**
 
-Run: `bash scripts/selfcheck.sh 2>&1 | grep -A5 "spool 적재"`
-Expected: `✅` 네 줄
+Run: `bash scripts/selfcheck.sh 2>&1 | grep -A8 "spool 적재"`
+Expected: 그 절의 검사가 모두 `✅`. 정확한 줄 수는 단언하지 않습니다 — `jq -e` 의 마지막 값 의미 때문에 검사를 이벤트 시점별로 나눠야 할 수 있고, 그러면 한 덩어리로 붙어 나오지 않습니다.
 
 Run: `bash scripts/selfcheck.sh >/dev/null 2>&1; echo $?`
 Expected: `0`
