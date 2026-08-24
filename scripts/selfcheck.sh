@@ -251,10 +251,11 @@ r2="$("$S/docs-read.sh" --sha architecture/ 2>&1 >/dev/null | head -1)"
 
 head_ "계측"
 mt="$(mktemp -d)"
-claude_transcript="$mt/claude.jsonl"
-claude_cwd="$mt/docs-worktree"
-: >"$claude_transcript"
+test_home="$mt/home"
+claude_transcript="$test_home/claude.jsonl"
+claude_cwd="$test_home/docs-worktree"
 mkdir -p "$claude_cwd"
+: >"$claude_transcript"
 mkdir -p "$mt/workflow"
 printf '%b\n' \
   'runtime\tsession\tstate\tscope\tstarted_at\tended_at\tseconds\tinput\toutput\tcached\tcache_write' \
@@ -262,38 +263,57 @@ printf '%b\n' \
   >"$mt/workflow/measurements.tsv"
 base_ctx="$(jq -nc --arg path "$claude_transcript" --arg cwd "$claude_cwd" \
   '{hook_event_name:"SessionStart",session_id:"claude",transcript_path:$path,cwd:$cwd}' | \
-  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-start claude)"
+  HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude MOA_LAUNCHER_DIR="$mt/bin" \
+  "$S/transition.sh" hook-start claude)"
 printf '%s' "$base_ctx" | jq -e '
   .hookSpecificOutput.additionalContext |
   contains("transitioning-workflow-state") and contains("다음 단계") and contains("AGENTS.md") and
-  contains("플러그인 루트:") and contains("<플러그인 루트>")
+  contains("moa-transition")
 ' >/dev/null 2>&1 \
   && ok "SessionStart가 상태 정의 기준을 주입" || bad "상태 정의 기준이 문맥에 없습니다"
-context_root="$(printf '%s' "$base_ctx" | jq -r '.hookSpecificOutput.additionalContext' |
-  sed -n 's/^플러그인 루트: \([^ ]*\)\. .*/\1/p')"
-[ "$context_root" = "$here" ] && [ -x "$context_root/scripts/docs-read.sh" ] \
-  && ok "주입된 플러그인 루트에서 공용 스크립트를 찾음" \
-  || bad "주입된 플러그인 루트가 실행 경로로 이어지지 않습니다"
-MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude \
+if printf '%s' "$base_ctx" | jq -r '.hookSpecificOutput.additionalContext' | grep -Fq "$here"; then
+  bad "SessionStart 문맥에 설치 절대경로가 노출됩니다"
+else
+  ok "SessionStart 문맥은 설치 절대경로를 노출하지 않음"
+fi
+HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$mt/bin/moa-transition" status >/dev/null 2>&1 \
+  && ok "사용자 공통 workflow 진입점을 등록" || bad "moa-transition 진입점을 실행할 수 없습니다"
+launchers_ok=true
+for launcher in moa-docs-commit moa-docs-read moa-merge-worktree moa-repo-context moa-transition; do
+  [ -x "$mt/bin/$launcher" ] || launchers_ok=false
+done
+[ "$launchers_ok" = true ] \
+  && ok "공용 스크립트를 사용자 공통 진입점으로 등록" || bad "공용 스크립트 진입점이 빠졌습니다"
+[ -r "$mt/moa/rules/writing-style.md" ] \
+  && ok "플러그인 리소스를 사용자 공통 경로로 등록" || bad "플러그인 리소스 공통 경로가 없습니다"
+if jq -e --arg home "$test_home" '
+  .transcriptPath == "$HOME/claude.jsonl" and .cwd == "$HOME/docs-worktree" and
+  ([.transcriptPath,.cwd] | all(contains($home) | not))
+' "$mt/workflow/claude/session.json" >/dev/null 2>&1; then
+  ok "세션에는 사용자 홈 기준 경로만 저장"
+else
+  bad "세션에 사용자 절대경로가 저장됩니다"
+fi
+HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude \
   "$S/transition.sh" start --state writing-a-prd --scope PRO-TEST >/dev/null
 printf '%s\n' \
   '{"message":{"usage":{"input_tokens":10,"output_tokens":2,"cache_read_input_tokens":3}}}' \
   '{"message":{"usage":{"input_tokens":5,"output_tokens":1,"cache_creation_input_tokens":4}}}' \
   >>"$claude_transcript"
-MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude \
+HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude \
   "$S/transition.sh" start --state writing-project-docs --scope PRO-TEST >/dev/null
 printf '%s\n' \
   '{"message":{"usage":{"input_tokens":2,"output_tokens":1}}}' \
   >>"$claude_transcript"
 jq -nc --arg path "$claude_transcript" \
   '{hook_event_name:"SessionEnd",session_id:"claude",transcript_path:$path}' | \
-  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-end claude
+  HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=claude "$S/transition.sh" hook-end claude
 awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="claude" && $4=="writing-a-prd" && $5=="PRO-TEST" &&
   $9==15 && $10==3 && $11==3 && $12==4 {ok=1} END {exit !ok}' \
   "$mt/workflow/measurements.tsv" \
   && ok "다음 상태 전환이 이전 Claude 구간을 저장" || bad "Claude 상태 전환이 어긋납니다"
 awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="claude" && $4=="writing-project-docs" && $5=="PRO-TEST" &&
-  $9==2 && $10==1 && $11==0 && $12==0 && $13==cwd {ok=1} END {exit !ok}' cwd="$claude_cwd" \
+  $9==2 && $10==1 && $11==0 && $12==0 && $13==cwd {ok=1} END {exit !ok}' cwd='$HOME/docs-worktree' \
   "$mt/workflow/measurements.tsv" \
   && ok "Claude 세션 종료가 마지막 구간을 저장" || bad "Claude 마지막 구간이 어긋납니다"
 awk -F'\t' 'NR==1 && $1=="interval_id" && $13=="cwd" {header=1}
@@ -322,17 +342,17 @@ printf '%s\n' \
   >"$codex_transcript"
 jq -nc --arg path "$codex_transcript" --arg cwd "$claude_cwd" \
   '{hook_event_name:"SessionStart",session_id:"codex",transcript_path:$path,cwd:$cwd}' | \
-  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-start codex >/dev/null
-MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
+  HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex MOA_LAUNCHER_DIR="$mt/bin" "$S/transition.sh" hook-start codex >/dev/null
+HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
   "$S/transition.sh" start --state implementation --scope APP-TEST >/dev/null
 printf '%s\n' \
   '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":25,"cached_input_tokens":8,"cache_write_input_tokens":1,"output_tokens":7}}}}' \
   >>"$codex_transcript"
 jq -nc --arg path "$codex_transcript" \
   '{hook_event_name:"SessionEnd",session_id:"codex",transcript_path:$path}' | \
-  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-end codex
+  HOME="$test_home" MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex "$S/transition.sh" hook-end codex
 awk -F'\t' '$1 ~ /^[0-9a-f]{32}$/ && $2=="codex" && $4=="implementation" && $5=="APP-TEST" &&
-  $9==15 && $10==5 && $11==5 && $12==1 && $13==cwd {ok=1} END {exit !ok}' cwd="$claude_cwd" \
+  $9==15 && $10==5 && $11==5 && $12==1 && $13==cwd {ok=1} END {exit !ok}' cwd='$HOME/docs-worktree' \
   "$mt/workflow/measurements.tsv" \
   && ok "Codex 상태 계측 한 행 저장" || bad "Codex 상태 계측이 어긋납니다"
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \

@@ -6,6 +6,8 @@ umask 077
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 store="${MOA_WORKFLOW_DIR:-${MOA_METRICS_DIR:-$HOME/.heymoa}/workflow}"
+launcher_dir="${MOA_LAUNCHER_DIR:-${MOA_METRICS_DIR:-$HOME/.heymoa}/bin}"
+install_root="${MOA_INSTALL_ROOT:-$(dirname "$launcher_dir")}"
 
 die() { printf '%s\n' "$2" >&2; exit "$1"; }
 command -v jq >/dev/null 2>&1 || die 2 "jq 가 필요합니다."
@@ -28,12 +30,52 @@ measurements_header=$'interval_id\t'"$cwd_measurements_header"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
+portable_path() {
+  case "$1" in
+    "$HOME") printf '%s' '$HOME' ;;
+    "$HOME"/*) printf '%s/%s' '$HOME' "${1#"$HOME"/}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+resolve_path() {
+  case "$1" in
+    '$HOME') printf '%s' "$HOME" ;;
+    '$HOME/'*) printf '%s/%s' "$HOME" "${1#\$HOME/}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 atomic_json() {
   local target="$1" tmp
   mkdir -p "$dir" || die 2 "workflow 저장 폴더를 만들 수 없습니다: $dir"
   tmp="$(mktemp "$dir/.state.XXXXXX")" || die 2 "임시 상태 파일을 만들 수 없습니다."
   jq . >"$tmp" || die 2 "workflow JSON을 만들지 못했습니다."
   mv "$tmp" "$target" || die 2 "workflow 상태를 갱신하지 못했습니다: $target"
+}
+
+register_launcher() {
+  local script name
+  mkdir -p "$launcher_dir" || die 2 "workflow 실행 폴더를 만들 수 없습니다: $launcher_dir"
+  for script in docs-commit docs-read merge-worktree repo-context transition; do
+    name="moa-$script"
+    ln -sfn "$here/scripts/$script.sh" "$launcher_dir/$name" \
+      || die 2 "workflow 실행 진입점을 등록하지 못했습니다: $launcher_dir/$name"
+  done
+  ln -sfn "$here" "$install_root/moa" \
+    || die 2 "플러그인 리소스 경로를 등록하지 못했습니다: $install_root/moa"
+}
+
+normalize_measurement_paths() {
+  local tmp
+  grep -Fq "$HOME/" "$measurements" || return 0
+  tmp="$(mktemp "$store/.measurements.XXXXXX")" || die 2 "임시 계측 파일을 만들 수 없습니다."
+  awk -F'\t' -v OFS='\t' -v home="$HOME/" '
+    NR == 1 {print; next}
+    index($13, home) == 1 {$13 = "$HOME/" substr($13, length(home) + 1)}
+    {print}
+  ' "$measurements" >"$tmp" || die 2 "workflow 계측 경로를 변환하지 못했습니다."
+  mv "$tmp" "$measurements" || die 2 "workflow 계측 경로를 갱신하지 못했습니다."
 }
 
 ensure_measurements() {
@@ -44,12 +86,16 @@ ensure_measurements() {
     return
   fi
   IFS= read -r first <"$measurements" || die 2 "workflow 계측 파일을 읽을 수 없습니다: $measurements"
-  [ "$first" != "$measurements_header" ] || return
+  if [ "$first" = "$measurements_header" ]; then
+    normalize_measurement_paths
+    return
+  fi
   if [ "$first" = "$legacy_measurements_header" ]; then
     tmp="$(mktemp "$store/.measurements.XXXXXX")" || die 2 "임시 계측 파일을 만들 수 없습니다."
     awk -F'\t' -v OFS='\t' 'NR==1 {print "interval_id",$0,"cwd"; next} {print "-",$0,"-"}' \
       "$measurements" >"$tmp" || die 2 "기존 workflow 계측을 변환하지 못했습니다."
     mv "$tmp" "$measurements" || die 2 "workflow 계측 형식을 갱신하지 못했습니다."
+    normalize_measurement_paths
     return
   fi
   if [ "$first" = "$cwd_measurements_header" ]; then
@@ -57,6 +103,7 @@ ensure_measurements() {
     awk -F'\t' -v OFS='\t' 'NR==1 {print "interval_id",$0; next} {print "-",$0}' \
       "$measurements" >"$tmp" || die 2 "기존 workflow 계측을 변환하지 못했습니다."
     mv "$tmp" "$measurements" || die 2 "workflow 계측 형식을 갱신하지 못했습니다."
+    normalize_measurement_paths
     return
   fi
   die 2 "알 수 없는 workflow 계측 형식입니다: $measurements"
@@ -68,6 +115,7 @@ valid_state() {
 
 usage_for() {
   local runtime="$1" main="$2" sub
+  main="$(resolve_path "$main")"
   [ "$main" != "-" ] && [ -r "$main" ] || { printf '0\t0\t0\t0\n'; return; }
 
   if [ "$runtime" = codex ]; then
@@ -148,12 +196,15 @@ hook-start)
   session_id="$(printf '%s' "$payload" | jq -r '.session_id // "-"' 2>/dev/null)"
   transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // "-"' 2>/dev/null)"
   cwd="$(printf '%s' "$payload" | jq -r '.cwd // env.PWD // "-"' 2>/dev/null)"
+  transcript="$(portable_path "$transcript")"
+  cwd="$(portable_path "$cwd")"
+  register_launcher
   close_active
   jq -n --arg runtime "$runtime" --arg sessionId "$session_id" \
     --arg transcriptPath "$transcript" --arg cwd "$cwd" --arg at "$(now)" \
     '{version:1,runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,startedAt:$at}' \
     | atomic_json "$session"
-  context="플러그인 루트: $here. 공용 skill·rule의 <플러그인 루트> 표기는 이 절대경로로 바꿔 실행합니다. 단계형 작업을 시작하거나 다음 단계로 넘어가기 전에 transitioning-workflow-state 스킬로 state와 scope를 전환합니다. 단순 질의·읽기는 계측하지 않습니다. 개발 레포가 상태 목록을 정의했다면 해당 AGENTS.md를 따릅니다. 상태 실행기: $here/scripts/transition.sh"
+  context='공용 skill·rule의 경로는 설치된 플러그인 안에서 해석합니다. 단계형 작업을 시작하거나 다음 단계로 넘어가기 전에 transitioning-workflow-state 스킬로 state와 scope를 전환합니다. 단순 질의·읽기는 계측하지 않습니다. 개발 레포가 상태 목록을 정의했다면 해당 AGENTS.md를 따릅니다. 상태 실행기: $HOME/.heymoa/bin/moa-transition'
   jq -n --arg context "$context" \
     '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$context}}'
   ;;
@@ -162,6 +213,7 @@ hook-end)
   payload="$(cat)" || exit 0
   if [ -r "$session" ]; then
     transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // ""' 2>/dev/null)"
+    transcript="$(portable_path "$transcript")"
     if [ -n "$transcript" ]; then
       jq --arg path "$transcript" '.transcriptPath=$path' "$session" | atomic_json "$session"
       [ ! -r "$active" ] || jq --arg path "$transcript" '.transcriptPath=$path' "$active" | atomic_json "$active"
