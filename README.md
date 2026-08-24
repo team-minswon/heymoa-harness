@@ -16,7 +16,7 @@
 - 어떤 자동화가 있는지 찾는다면: [명령 대응표](#claude-code와-codex-요청-대응표),
   [스킬 전체 목록](#스킬-전체-목록), [룰 전체 목록](#룰-전체-목록)
 - 계측을 운영한다면: [workflow 상태와 로컬 spool](#workflow-상태와-로컬-spool),
-  [팀 공통 Supabase 설정](#팀-공통-supabase-설정)
+  [팀 공통 Supabase 설정](docs/supabase-telemetry.md)
 - 하네스를 수정한다면: [직접 실행할 수 있는 스크립트](#직접-실행할-수-있는-스크립트),
   [하네스를 수정하는 개발자 안내](#하네스를-수정하는-개발자-안내)
 
@@ -744,103 +744,17 @@ output, started_at 순으로 보여줍니다. 아직 닫힌 구간이 없으면 
 
 ## 팀 공통 Supabase 설정
 
-### 1. 스키마를 적용합니다
-
-팀 공통 Supabase 프로젝트의 SQL Editor에서 [`db/schema.sql`](db/schema.sql)을 한 번
-실행합니다. 다음 네 테이블과 `anon` 역할의 insert/select/update RLS policy가 만들어집니다.
-
-| 테이블 | primary key | 용도 |
-|---|---|---|
-| `session` | `session_id` | 에이전트 세션과 작업 위치 |
-| `interval` | `interval_id` | workflow 상태별 시간·토큰·결과 |
-| `interval_skill` | `(interval_id, skill)` | Claude skill attribution |
-| `interval_subagent` | `agent_id` | 부모 상태에 연결된 서브에이전트 구간 |
-
-외래키는 의도적으로 두지 않습니다. spool은 테이블별로 전송되므로 부모 interval보다 skill이나
-subagent 행이 먼저 도착해도 적재할 수 있어야 합니다. 이 프로젝트는 소수 내부 팀의 활용성을
-우선해 anon 역할의 읽기·쓰기를 허용합니다. 외부 공개 프로젝트나 신뢰하지 않는 클라이언트에
-같은 policy를 복사하지 않습니다.
-
-### 2. 팀원별 credentials를 만듭니다
-
-현재 전송 스크립트는 `apikey`와 `Authorization: Bearer`에 같은 값을 보냅니다. 따라서
-`MOA_SUPABASE_KEY`에는 현재 **Legacy API Keys의 `anon` JWT 키**를 사용해야 합니다.
-`sb_publishable_...` 키는 JWT가 아니므로 현재 구현에서 `Invalid JWT`가 날 수 있습니다.
-`service_role` 또는 `sb_secret_...` 키는 RLS를 우회하므로 배포하지 않습니다. Supabase의
-[API key 문서](https://supabase.com/docs/guides/getting-started/api-keys)도 publishable key를
-Bearer JWT로 보내지 않도록 구분합니다.
-
-권장 방식은 설치 위자드에서 env 파일 경로를 주거나 `paste`로 붙여넣는 것입니다.
+팀 공통 프로젝트의 SQL Editor에서 [`db/schema.sql`](db/schema.sql)을 전체 실행한 뒤 위자드로
+legacy anon JWT를 저장합니다. 스키마는 네 계측 테이블의 RLS와 anon insert/select/update
+policy까지 적용합니다.
 
 ```bash
 $HOME/.heymoa/bin/moa-setup
+$HOME/.heymoa/bin/moa-setup --check
 ```
 
-수동으로 설정할 때만 각 팀원의 `~/.heymoa/credentials`에 따옴표 없이 적습니다.
-
-```dotenv
-MOA_SUPABASE_URL=https://<project-ref>.supabase.co
-MOA_SUPABASE_KEY=<legacy-anon-jwt>
-MOA_ACTOR=<팀에서 합의한 표시 이름 또는 이메일>
-```
-
-```bash
-chmod 600 "$HOME/.heymoa/credentials"
-```
-
-파일 대신 같은 이름의 환경 변수를 주입할 수도 있습니다. 환경 변수가 모두 있으면 credentials
-파일보다 우선합니다. 다른 위치의 파일을 쓸 때는 `MOA_SUPABASE_ENDPOINT`에 경로를 지정합니다.
-
-### 3. 연결을 확인합니다
-
-새 Claude Code 또는 Codex 세션을 열고 상태를 두 번 전환해 첫 구간을 닫습니다.
-
-```bash
-$HOME/.heymoa/bin/moa-transition start --state smoke-start --scope HARNESS-SMOKE
-$HOME/.heymoa/bin/moa-transition start --state smoke-end --scope HARNESS-SMOKE
-$HOME/.heymoa/bin/moa-transition flush
-```
-
-`spool: 0`이면 로컬 대기 행이 모두 처리됐다는 뜻입니다. Supabase SQL Editor에서는 다음처럼
-확인합니다.
-
-```sql
-select actor, runtime, repo, branch, started_at, ended_at
-from session
-order by ingested_at desc
-limit 20;
-
-select state, scope, seconds, input, output, cached, enrichment, started_at
-from interval
-order by started_at desc
-limit 50;
-
-select i.state, i.scope, s.skill, s.turns
-from interval_skill s
-join interval i using (interval_id)
-order by i.started_at desc;
-
-select i.state, i.scope, a.agent_type, a.seconds, a.input, a.output
-from interval_subagent a
-left join interval i using (interval_id)
-order by a.started_at desc;
-```
-
-### 실패와 재전송
-
-- 자격증명이 없거나 Supabase가 응답하지 않으면 행은 `spool.jsonl`에 남고 본 작업은 계속됩니다.
-- 성공한 테이블의 줄만 `sent.jsonl`로 옮깁니다. 일부 테이블만 실패하면 실패한 테이블만 다음
-  `SessionStart`, 상태 전환 또는 `flush`에서 다시 보냅니다.
-- 요청은 primary key 기준 upsert이므로 같은 spool을 다시 보내도 행 수가 계속 늘지 않습니다.
-- `spool: N`이 계속 줄지 않으면 URL, legacy anon 키, SQL 적용 여부와 RLS policy를 확인합니다.
-- `sent.jsonl`은 metrics를 위해 유지됩니다. 삭제하면 이미 보낸 로컬 구간이 `/moa:metrics`에서
-  보이지 않습니다.
-- 과거 `measurements.tsv`가 있으면 첫 SessionStart에 JSONL interval로 이관하고 원본을
-  `measurements.tsv.migrated`로 바꿉니다.
-
-현재 shell 전송은 실패를 에이전트 작업의 실패로 만들지 않기 위해 HTTP 본문을 출력하지
-않습니다. 원격 원인 분석이 필요하면 credentials를 노출하지 말고 Supabase API logs와 로컬
-spool의 `table`·`row` 구조를 확인합니다.
+키 종류, credentials 형식, RLS, 연결 검증, SQL 조회, 실패 재전송과 문제 해결은
+[Supabase 계측 설정 문서](docs/supabase-telemetry.md)를 따릅니다.
 
 ## 직접 실행할 수 있는 스크립트
 
@@ -961,13 +875,8 @@ codex
 
 ### `flush` 뒤에도 `spool`이 줄지 않습니다
 
-- `$HOME/.heymoa/credentials`가 `KEY=value` 형식이며 따옴표나 공백이 없는지 확인합니다.
-- 현재 구현에는 `sb_publishable_...`가 아니라 legacy anon JWT가 필요합니다.
-- `db/schema.sql`의 네 테이블과 insert/select/update policy가 모두 적용됐는지 확인합니다.
-- `MOA_SUPABASE_URL`이 `/rest/v1` 없이 프로젝트 루트 URL인지 확인합니다.
-- Supabase API logs에서 `Invalid JWT`, RLS, 테이블 없음 오류를 확인합니다.
-- 원인을 고친 뒤 `moa-transition flush`를 다시 실행합니다. spool 파일을 수동으로 지우지
-  않습니다.
+[Supabase 계측 설정 문서의 문제 해결](docs/supabase-telemetry.md#flush-뒤에도-spool이-줄지-않을-때)을
+순서대로 확인합니다. spool 파일은 수동으로 지우지 않습니다.
 
 ### `metrics`가 종료 코드 5로 끝납니다
 
