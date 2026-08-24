@@ -16,6 +16,8 @@ command -v openssl >/dev/null 2>&1 || die 2 "openssl 이 필요합니다."
 run_key() {
   local raw
   raw="${MOA_WORKFLOW_KEY:-}"
+  [ -n "$raw" ] || raw="${CLAUDE_CODE_SESSION_ID:-}"
+  [ -n "$raw" ] || raw="${CODEX_SESSION_ID:-}"
   [ -n "$raw" ] || raw="cwd-$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
   printf '%s' "$raw" | tr -c 'A-Za-z0-9._-' '_'
 }
