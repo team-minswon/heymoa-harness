@@ -712,6 +712,47 @@ idx_key="cwd-$(printf '%s' "$PWD" | cksum | awk '{print $1}')"
 jq -e '.startedAtEpoch | type == "number"' \
   "$pt/workflow/01a0bbbb-0000-7000-8000-000000000002/session.json" >/dev/null 2>&1 \
   && ok "session 에 startedAtEpoch 가 있다" || bad "session 에 startedAtEpoch 가 없습니다"
+jq -e 'select(.table == "session") | .row
+  | select(.session_id == "01a0bbbb-0000-7000-8000-000000000002")
+  | .workflow_key == "01a0bbbb-0000-7000-8000-000000000002"' \
+  "$pt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "spool 의 session 행 workflow_key 가 해석된 디렉터리 키와 같다" \
+  || bad "session 행 workflow_key 가 payload 의 session_id 와 다릅니다"
+
+head_ "start 가 index 로 세션을 찾고 오래된 세션은 버린다"
+start_bare() {
+  ( cd "$claude_cwd" && env -u MOA_WORKFLOW_KEY -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID \
+      HOME="$test_home" MOA_WORKFLOW_DIR="$1" \
+      "$S/transition.sh" start --state "$2" --scope IDX >/dev/null 2>&1 )
+}
+it="$mt/index-test"; mkdir -p "$it/index"
+cwd_key="$(cd "$claude_cwd" && printf 'cwd-%s' "$(printf '%s' "$PWD" | cksum | awk '{print $1}')")"
+mkdir -p "$it/sess-fresh"
+jq -nc --argjson epoch "$(date +%s)" \
+  '{version:1,runtime:"codex",sessionId:"sess-fresh",transcriptPath:"-",cwd:"-",
+    startedAt:"2026-08-31T00:00:00Z",startedAtEpoch:$epoch}' >"$it/sess-fresh/session.json"
+printf 'sess-fresh\n' >"$it/index/$cwd_key"
+start_bare "$it" implementing
+start_bare "$it" testing
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .session_id == "sess-fresh" and .session_source == "index"' \
+  "$it/spool.jsonl" >/dev/null 2>&1 \
+  && ok "index 로 최근 세션을 찾아 붙는다" || bad "index 로 세션을 못 찾았습니다"
+
+ot="$mt/orphan-test"; mkdir -p "$ot/index" "$ot/sess-old"
+jq -nc --argjson epoch "$(( $(date +%s) - 200000 ))" \
+  '{version:1,runtime:"codex",sessionId:"sess-old",transcriptPath:"-",cwd:"-",
+    startedAt:"2026-08-24T00:00:00Z",startedAtEpoch:$epoch}' >"$ot/sess-old/session.json"
+printf 'sess-old\n' >"$ot/index/$cwd_key"
+start_bare "$ot" implementing
+start_bare "$ot" testing
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .session_id == null and .session_source == "orphan"' \
+  "$ot/spool.jsonl" >/dev/null 2>&1 \
+  && ok "12시간 넘은 세션에는 붙지 않고 orphan 으로 남긴다" \
+  || bad "오래된 남의 세션에 구간이 잘못 귀속됩니다"
 
 # 옛 스키마 active.json 이 남아 있으면 close_active 가 "null: unbound variable" 로 죽어
 # SessionStart hook 전체가 실패했다.

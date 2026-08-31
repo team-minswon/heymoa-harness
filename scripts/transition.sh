@@ -109,6 +109,22 @@ valid_state() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
 }
 
+# index 로 찾은 세션이 남의 것일 수 있습니다. 너무 오래된 세션에는 붙지 않습니다.
+# hook 이나 명시적 키로 찾은 세션에는 이 가드를 적용하지 않습니다.
+resolve_session_source() {
+  local source="$1" epoch age
+  [ "$source" = index ] || { printf '%s' "$source"; return 0; }
+  epoch="$(jq -r '.startedAtEpoch // empty' "$session" 2>/dev/null)"
+  [[ "$epoch" =~ ^[0-9]+$ ]] || { printf 'orphan'; return 0; }
+  age=$(( $(date +%s) - epoch ))
+  if [ "$age" -gt "${MOA_SESSION_MAX_AGE:-43200}" ]; then
+    printf 'orphan'
+  else
+    printf 'index'
+  fi
+  return 0
+}
+
 usage_for() {
   local runtime="$1" main="$2" sub
   main="$(resolve_path "$main")"
@@ -140,7 +156,7 @@ usage_for() {
 close_active() {
   local outcome="${1:-session-ended}"
   local status interval_id runtime session_id transcript cwd state scope started started_epoch
-  local baseline current input output cached cache_write seconds ended seq
+  local baseline current input output cached cache_write seconds ended seq src
   [ -r "$active" ] || return 0
   status="$(jq -r '.status // ""' "$active")"
   [ "$status" = working ] || return 0
@@ -175,12 +191,14 @@ close_active() {
   ended="$(now)"
   seconds=$(( $(date +%s) - started_epoch ))
   seq="$(jq -r '.seq // 0' "$active")"
+  src="$(jq -r '.sessionSource // "hook"' "$active")"
   IFS=$'\t' read -r i_model i_effort i_denials i_hookerr i_enrich < <(
     enrich_interval "$runtime" "$transcript" "$started" "$ended")
   skill_rows "$runtime" "$transcript" "$started" "$ended" "$interval_id"
 
   spool_append interval "$(jq -nc \
     --arg interval_id "$interval_id" --arg session_id "$session_id" \
+    --arg session_source "$src" \
     --arg state "$state" --arg scope "$scope" \
     --arg started_at "$started" --arg ended_at "$ended" \
     --argjson seconds "$seconds" --argjson schema_version 2 \
@@ -189,7 +207,10 @@ close_active() {
     --argjson seq "$seq" --arg outcome "$outcome" \
     --arg model "$i_model" --arg effort "$i_effort" --arg enrichment "$i_enrich" \
     --argjson denials "${i_denials:-0}" --argjson hook_errors "${i_hookerr:-0}" \
-    '{interval_id:$interval_id,session_id:$session_id,schema_version:$schema_version,
+    '{interval_id:$interval_id,
+      session_id:(if $session_id == "-" or $session_source == "orphan" then null else $session_id end),
+      session_source:$session_source,
+      schema_version:$schema_version,
       state:$state,scope:$scope,started_at:$started_at,ended_at:$ended_at,
       seconds:$seconds,input:$input,output:$output,cached:$cached,cache_write:$cache_write,
       seq:$seq,outcome:$outcome,model:$model,effort:$effort,enrichment:$enrichment,
@@ -347,7 +368,8 @@ start)
   fi
 
   runtime=unknown; session_id=-; transcript=-; cwd=-
-  if [ -r "$session" ]; then
+  resolved_source="$(resolve_session_source "$session_source")"
+  if [ "$resolved_source" != orphan ] && [ -r "$session" ]; then
     runtime="$(jq -r '.runtime // "unknown"' "$session")"
     session_id="$(jq -r '.sessionId // "-"' "$session")"
     transcript="$(jq -r '.transcriptPath // "-"' "$session")"
@@ -366,8 +388,9 @@ start)
     --arg runtime "$runtime" --arg sessionId "$session_id" --arg transcriptPath "$transcript" --arg cwd "$cwd" \
     --argjson epoch "$(date +%s)" --argjson input "${input:-0}" --argjson output "${output:-0}" \
     --argjson cached "${cached:-0}" --argjson cacheWrite "${cache_write:-0}" --argjson seq "$seq_no" \
+    --arg sessionSource "$resolved_source" \
     '{version:1,status:"working",intervalId:$intervalId,state:$state,scope:$scope,startedAt:$at,startedAtEpoch:$epoch,
-      runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,seq:$seq,
+      runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,seq:$seq,sessionSource:$sessionSource,
       baseline:{input:$input,output:$output,cached:$cached,cacheWrite:$cacheWrite}}' \
     | atomic_json "$active"
   push_spool
