@@ -62,6 +62,24 @@ enrich_interval() {
   return 0
 }
 
+# 구간 안에서 turn 이 실제로 찍힌 첫 시각과 마지막 시각의 차이입니다. 벽시계 seconds 는
+# 상태를 안 닫고 세션이 끝나면 며칠까지 늘어나므로 평가에 쓸 수 없습니다.
+# date 파싱은 플랫폼마다 달라 jq 의 fromdateiso8601 을 씁니다.
+active_seconds_for() {
+  local runtime="$1" tx="$2" from="$3" to="$4" v
+  tx="$(resolve_path "$tx")"
+  [ "$runtime" = claude ] || return 1
+  [ "$tx" != "-" ] && [ -r "$tx" ] || return 1
+  v="$(jq -rs --arg f "${from:0:19}" --arg t "${to:0:19}" '
+    [ .[] | (.timestamp // "")[0:19] | select(. != "" and . >= $f and . <= $t) ]
+    | if length < 2 then empty
+      else ((max + "Z" | fromdateiso8601) - (min + "Z" | fromdateiso8601))
+      end' "$tx" 2>/dev/null)"
+  [ -n "$v" ] || return 1
+  printf '%s' "$v"
+  return 0
+}
+
 skill_rows() {
   local runtime="$1" tx="$2" from="$3" to="$4" iid="$5"
   [ "$runtime" = claude ] || return 0

@@ -169,7 +169,7 @@ close_active() {
   local outcome="${1:-session-ended}"
   local status interval_id runtime session_id transcript cwd state scope started started_epoch
   local baseline current input output cached cache_write seconds ended seq src
-  local usage_rc usage_source baseline_source tokens
+  local usage_rc usage_source baseline_source tokens active_sec active_json
   [ -r "$active" ] || return 0
   status="$(jq -r '.status // ""' "$active")"
   [ "$status" = working ] || return 0
@@ -213,6 +213,18 @@ close_active() {
   esac
   ended="$(now)"
   seconds=$(( $(date +%s) - started_epoch ))
+  active_sec="$(active_seconds_for "$runtime" "$transcript" "$started" "$ended")" || active_sec=""
+  if [ -n "$active_sec" ]; then
+    active_json="$active_sec"
+  else
+    active_json=null
+  fi
+  # 벽시계는 긴데 실작업이 그 절반도 안 되면 상태를 안 닫고 방치한 구간입니다.
+  if [ "$seconds" -gt "${MOA_STALE_SECONDS:-14400}" ] 2>/dev/null; then
+    if [ -z "$active_sec" ] || [ "$active_sec" -lt $(( seconds / 2 )) ] 2>/dev/null; then
+      outcome=stale
+    fi
+  fi
   seq="$(jq -r '.seq // 0' "$active")"
   src="$(jq -r '.sessionSource // "hook"' "$active")"
   IFS=$'\t' read -r i_model i_effort i_denials i_hookerr i_enrich < <(
@@ -229,12 +241,13 @@ close_active() {
     --argjson seq "$seq" --arg outcome "$outcome" \
     --arg model "$i_model" --arg effort "$i_effort" --arg enrichment "$i_enrich" \
     --argjson denials "${i_denials:-0}" --argjson hook_errors "${i_hookerr:-0}" \
+    --argjson active_seconds "$active_json" \
     '{interval_id:$interval_id,
       session_id:(if $session_id == "-" or $session_source == "orphan" then null else $session_id end),
       session_source:$session_source,
       schema_version:$schema_version,
       state:$state,scope:$scope,started_at:$started_at,ended_at:$ended_at,
-      seconds:$seconds,usage_source:$usage_source,
+      seconds:$seconds,active_seconds:$active_seconds,usage_source:$usage_source,
       seq:$seq,outcome:$outcome,model:$model,effort:$effort,enrichment:$enrichment,
       denials:$denials,hook_errors:$hook_errors} + $tokens')"
 

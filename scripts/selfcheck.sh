@@ -613,6 +613,37 @@ printf '%s\n' "$codex_out" | awk -F'\t' '
   && ok "Codex 는 none 또는 partial 로 구분된다" \
   || bad "Codex 판정이 잘못됐습니다: $codex_out"
 
+head_ "실작업 시간과 방치 구간"
+as="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  active_seconds_for claude "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+[ "$as" = 3 ] \
+  && ok "창 안 첫 turn 과 마지막 turn 의 차이를 잰다" \
+  || bad "active_seconds 가 3 이 아닙니다: '$as'"
+as_missing="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  active_seconds_for claude "'"$et"'/none.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+[ -z "$as_missing" ] \
+  && ok "transcript 가 없으면 실작업 시간은 비어 있다" \
+  || bad "없는 transcript 에서 값을 냈습니다: '$as_missing'"
+
+st="$mt/stale-test"; mkdir -p "$st"
+jq -nc '{hook_event_name:"SessionStart",session_id:"stale",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale MOA_LAUNCHER_DIR="$mt/bin" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale \
+  "$S/transition.sh" start --state implementing --scope S-1 >/dev/null 2>&1
+# 시작 시각을 과거로 돌려 벽시계만 긴 구간을 만듭니다.
+jq --argjson e "$(( $(date +%s) - 90000 ))" '.startedAtEpoch = $e' \
+  "$st/stale/active.json" >"$st/stale/active.tmp" && mv "$st/stale/active.tmp" "$st/stale/active.json"
+MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale \
+  "$S/transition.sh" start --state testing --scope S-1 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing") | .outcome == "stale" and .active_seconds == null' \
+  "$st/spool.jsonl" >/dev/null 2>&1 \
+  && ok "벽시계만 길고 실작업이 없으면 stale 이다" \
+  || bad "방치된 구간이 stale 로 표시되지 않습니다"
+
 jq -e 'select(.table == "session") | .row.ended_at | type == "string"' "$sp" >/dev/null 2>&1 \
   && ok "hook-end 가 session 을 닫는다" \
   || bad "session 이 닫히지 않았습니다"
