@@ -232,9 +232,11 @@ close_active() {
   else
     active_json=null
   fi
-  # 벽시계는 긴데 실작업이 그 절반도 안 되면 상태를 안 닫고 방치한 구간입니다.
+  # 벽시계는 긴데 잰 실작업이 그 절반도 안 되면 상태를 안 닫고 방치한 구간입니다.
+  # 실작업을 못 쟀으면 방치의 증거가 없는 것이므로 원래 outcome 을 그대로 둡니다.
+  # 못 잰 값을 stale 로 바꾸면 못 잰 것을 잰 것처럼 기록하는 같은 오류가 됩니다.
   if [ "$seconds" -gt "${MOA_STALE_SECONDS:-14400}" ] 2>/dev/null; then
-    if [ -z "$active_sec" ] || [ "$active_sec" -lt $(( seconds / 2 )) ] 2>/dev/null; then
+    if [ -n "$active_sec" ] && [ "$active_sec" -lt $(( seconds / 2 )) ] 2>/dev/null; then
       outcome=stale
     fi
   fi

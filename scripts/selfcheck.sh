@@ -626,23 +626,60 @@ as_missing="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
 [ -z "$as_missing" ] \
   && ok "transcript 가 없으면 실작업 시간은 비어 있다" \
   || bad "없는 transcript 에서 값을 냈습니다: '$as_missing'"
+# Codex transcript 도 최상위 .timestamp 를 싣습니다. runtime 으로 막으면 Codex 구간이
+# 전부 active_seconds NULL 이 되어 집계에서 통째로 빠졌습니다.
+as_codex="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  active_seconds_for codex "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+[ "$as_codex" = 3 ] \
+  && ok "Codex 구간도 실작업 시간을 잰다" \
+  || bad "Codex 구간의 실작업 시간이 비었습니다: '$as_codex'"
 
+# stale 은 "벽시계가 길다"가 아니라 "벽시계가 길고 잰 실작업이 그 절반에 못 미친다"입니다.
+# 읽히는 transcript 로 짧은 실작업을 만들어 그 분기를 지나갑니다.
 st="$mt/stale-test"; mkdir -p "$st"
-jq -nc '{hook_event_name:"SessionStart",session_id:"stale",transcript_path:"-"}' \
-  | MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale MOA_LAUNCHER_DIR="$mt/bin" \
+printf '%s\n' \
+  '{"timestamp":"2026-08-24T00:00:00.000Z","message":{"model":"m","usage":{"input_tokens":1,"output_tokens":1}}}' \
+  '{"timestamp":"2026-08-24T00:00:07.000Z","message":{"model":"m","usage":{"input_tokens":2,"output_tokens":2}}}' \
+  >"$st/tx.jsonl"
+jq -nc --arg p "$st/tx.jsonl" \
+  '{hook_event_name:"SessionStart",session_id:"stale",transcript_path:$p}' \
+  | MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale MOA_LAUNCHER_DIR="$mt/bin" MOA_INSTALL_ROOT="$mt" \
     "$S/transition.sh" hook-start claude >/dev/null 2>&1
 MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale \
   "$S/transition.sh" start --state implementing --scope S-1 >/dev/null 2>&1
-# 시작 시각을 과거로 돌려 벽시계만 긴 구간을 만듭니다.
-jq --argjson e "$(( $(date +%s) - 90000 ))" '.startedAtEpoch = $e' \
+# 시작 시각을 과거로 돌려 벽시계만 긴 구간을 만듭니다. transcript 의 turn 이 창에 들어오도록
+# startedAt 도 같이 과거로 돌립니다.
+jq --argjson e "$(( $(date +%s) - 90000 ))" \
+  '.startedAtEpoch = $e | .startedAt = "2026-08-24T00:00:00Z"' \
   "$st/stale/active.json" >"$st/stale/active.tmp" && mv "$st/stale/active.tmp" "$st/stale/active.json"
 MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale \
   "$S/transition.sh" start --state testing --scope S-1 >/dev/null 2>&1
 jq -e 'select(.table == "interval") | .row
-  | select(.state == "implementing") | .outcome == "stale" and .active_seconds == null' \
+  | select(.state == "implementing") | .outcome == "stale" and .active_seconds == 7' \
   "$st/spool.jsonl" >/dev/null 2>&1 \
-  && ok "벽시계만 길고 실작업이 없으면 stale 이다" \
-  || bad "방치된 구간이 stale 로 표시되지 않습니다"
+  && ok "벽시계가 길고 잰 실작업이 그 절반에 못 미치면 stale 이다" \
+  || bad "잰 방치 구간이 stale 로 표시되지 않거나 active_seconds 가 7 이 아닙니다"
+
+# 못 쟀다는 것은 방치의 증거가 아닙니다. 예전에는 실작업을 못 잰 구간을 전부 stale 로
+# 재분류해 Codex 구간이 집계 쿼리에서 통째로 빠졌습니다.
+nst="$mt/stale-unmeasured"; mkdir -p "$nst"
+jq -nc '{hook_event_name:"SessionStart",session_id:"nostale",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR="$nst" MOA_WORKFLOW_KEY=nostale MOA_LAUNCHER_DIR="$mt/bin" MOA_INSTALL_ROOT="$mt" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$nst" MOA_WORKFLOW_KEY=nostale \
+  "$S/transition.sh" start --state implementing --scope S-2 >/dev/null 2>&1
+jq --argjson e "$(( $(date +%s) - 90000 ))" '.startedAtEpoch = $e' \
+  "$nst/nostale/active.json" >"$nst/nostale/active.tmp" \
+  && mv "$nst/nostale/active.tmp" "$nst/nostale/active.json"
+MOA_WORKFLOW_DIR="$nst" MOA_WORKFLOW_KEY=nostale \
+  "$S/transition.sh" start --state testing --scope S-2 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .active_seconds == null and .outcome == "transitioned"' \
+  "$nst/spool.jsonl" >/dev/null 2>&1 \
+  && ok "실작업을 못 잰 구간은 벽시계가 길어도 stale 이 아니다" \
+  || bad "못 잰 구간이 stale 로 재분류됩니다"
 
 jq -e 'select(.table == "session") | .row.ended_at | type == "string"' "$sp" >/dev/null 2>&1 \
   && ok "hook-end 가 session 을 닫는다" \

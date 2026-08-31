@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # workflow 계측의 적재와 전송만 맡습니다. transition.sh 가 source 합니다.
-# 이 파일의 함수는 어떤 경우에도 0 이 아닌 값으로 끝나지 않습니다.
+# 이 파일의 함수는 active_seconds_for 하나를 빼고 어떤 경우에도 0 이 아닌 값으로
+# 끝나지 않습니다. active_seconds_for 만 "못 쟀다"는 신호로 1 을 냅니다. 그 함수를
+# 부르는 쪽은 반드시 `|| var=""` 처럼 종료 상태를 흡수해야 합니다.
 
 spool_file="$store/spool.jsonl"
 sent_file="$store/sent.jsonl"
@@ -65,10 +67,13 @@ enrich_interval() {
 # 구간 안에서 turn 이 실제로 찍힌 첫 시각과 마지막 시각의 차이입니다. 벽시계 seconds 는
 # 상태를 안 닫고 세션이 끝나면 며칠까지 늘어나므로 평가에 쓸 수 없습니다.
 # date 파싱은 플랫폼마다 달라 jq 의 fromdateiso8601 을 씁니다.
+# 이 파일에서 유일하게 0 이 아닌 값으로 끝나는 함수입니다 — 1 은 "못 쟀다"는 뜻이고
+# 호출부가 종료 상태를 흡수해야 합니다.
+# runtime($1)으로 나누지 않습니다. Claude 와 Codex transcript 모두 최상위 .timestamp 를
+# 실어서 아래 필터가 그대로 동작합니다. runtime 으로 막으면 Codex 구간이 전부 NULL 이 됩니다.
 active_seconds_for() {
-  local runtime="$1" tx="$2" from="$3" to="$4" v
+  local tx="$2" from="$3" to="$4" v
   tx="$(resolve_path "$tx")"
-  [ "$runtime" = claude ] || return 1
   [ "$tx" != "-" ] && [ -r "$tx" ] || return 1
   v="$(jq -rs --arg f "${from:0:19}" --arg t "${to:0:19}" '
     [ .[] | (.timestamp // "")[0:19] | select(. != "" and . >= $f and . <= $t) ]

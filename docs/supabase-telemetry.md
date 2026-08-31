@@ -151,10 +151,11 @@ order by a.started_at desc;
 ```sql
 -- 상태별 시간과 토큰. 못 잰 구간과 방치된 구간을 제외합니다.
 select state_canonical,
-       count(*)                as intervals,
-       sum(active_seconds)     as active_seconds,
-       sum(input + output)     as tokens,
-       sum(cached)             as cached
+       count(*)                                           as intervals,
+       count(*) filter (where active_seconds is not null) as measured_intervals,
+       sum(active_seconds)                                as active_seconds,
+       sum(input + output)                                as tokens,
+       sum(cached)                                        as cached
 from interval
 where schema_version >= 3
   and state_canonical is not null
@@ -163,6 +164,10 @@ where schema_version >= 3
 group by state_canonical
 order by tokens desc nulls last;
 ```
+
+`sum(active_seconds)`는 `measured_intervals`가 세는 행만 더한 값입니다. `intervals`와
+`measured_intervals`의 차이가 크면 그 상태의 시간 수치는 대표성이 없으니 그대로 비교하지
+않습니다.
 
 ## 실패와 재전송
 
