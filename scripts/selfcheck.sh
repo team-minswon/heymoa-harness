@@ -430,6 +430,71 @@ after_fail="$(wc -l <"$fail_dir/spool.jsonl")"
   && ok "전송 실패는 sent.jsonl 을 만들지 않는다" \
   || bad "실패한 행이 sent.jsonl 로 넘어갔습니다"
 
+head_ "HTTP 상태에 따라 spool 을 다르게 처리한다"
+# curl 은 HTTP 400 에도 exit 0 으로 끝납니다. 상태 코드를 안 보면 거절된 배치가
+# sent.jsonl 로 넘어가 영구 유실됩니다. 이 검사가 그 회귀를 잡습니다.
+stub_bin="$mt/stubbin"; mkdir -p "$stub_bin"
+make_curl_stub() {
+  cat >"$stub_bin/curl" <<STUB
+#!/usr/bin/env bash
+# -o <file> 로 지정된 본문 파일에 응답을 쓰고 -w 형식 대신 코드를 그대로 냅니다.
+out=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in -o) out="\$2"; shift ;; esac
+  shift
+done
+cat >/dev/null
+[ -z "\$out" ] || printf 'stub body' >"\$out"
+printf '%s' "$1"
+STUB
+  chmod 755 "$stub_bin/curl"
+}
+
+run_push() {
+  local d="$1"
+  PATH="$stub_bin:$PATH" MOA_WORKFLOW_DIR="$d" MOA_WORKFLOW_KEY=stub \
+    MOA_SUPABASE_URL="https://stub.invalid" MOA_SUPABASE_KEY=dummy \
+    "$S/transition.sh" flush >/dev/null 2>&1
+}
+
+seed_spool() {
+  mkdir -p "$1"
+  printf '%s\n' \
+    '{"table":"interval","row":{"interval_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state":"x","scope":"y"}}' \
+    >"$1/spool.jsonl"
+}
+
+d400="$mt/http400"; seed_spool "$d400"; make_curl_stub 400; run_push "$d400"
+[ -s "$d400/rejected.jsonl" ] \
+  && ok "4xx 는 rejected.jsonl 로 간다" || bad "4xx 행이 rejected.jsonl 에 없습니다"
+[ ! -s "$d400/sent.jsonl" ] \
+  && ok "4xx 는 sent.jsonl 로 가지 않는다" || bad "거절된 행이 sent.jsonl 로 넘어갔습니다"
+[ ! -s "$d400/spool.jsonl" ] \
+  && ok "4xx 는 spool 에서 빠진다" || bad "영구 실패가 spool 에 남아 계속 재시도됩니다"
+jq -e '.http_code == "400" and (.table == "interval")' "$d400/rejected.jsonl" >/dev/null 2>&1 \
+  && ok "거절 기록에 테이블과 HTTP 코드가 있다" || bad "거절 기록이 비었습니다"
+
+d500="$mt/http500"; seed_spool "$d500"; make_curl_stub 500; run_push "$d500"
+[ -s "$d500/spool.jsonl" ] \
+  && ok "5xx 는 spool 에 남아 재시도된다" || bad "일시 실패인데 spool 이 비었습니다"
+[ ! -s "$d500/sent.jsonl" ] \
+  && ok "5xx 는 sent.jsonl 로 가지 않는다" || bad "실패한 행이 sent.jsonl 로 넘어갔습니다"
+
+d201="$mt/http201"; seed_spool "$d201"; make_curl_stub 201; run_push "$d201"
+[ -s "$d201/sent.jsonl" ] \
+  && ok "2xx 만 sent.jsonl 로 간다" || bad "성공한 행이 sent.jsonl 에 없습니다"
+[ ! -s "$d201/spool.jsonl" ] \
+  && ok "2xx 는 spool 에서 빠진다" || bad "성공했는데 spool 에 남았습니다"
+
+[ -s "$d400/push.log" ] && awk -F'\t' '$2=="interval" && $4=="400"' "$d400/push.log" | grep -q . \
+  && ok "전송 로그에 테이블과 HTTP 코드가 남는다" || bad "push.log 가 없거나 코드가 없습니다"
+if grep -q 'dummy' "$d400/push.log" 2>/dev/null; then
+  bad "push.log 에 자격증명이 남습니다"
+else
+  ok "push.log 는 자격증명을 남기지 않음"
+fi
+rm -rf "$stub_bin"
+
 head_ "전송 실패에도 상태 전환이 된다"
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=push \
   MOA_SUPABASE_URL="http://127.0.0.1:1" MOA_SUPABASE_KEY=dummy \

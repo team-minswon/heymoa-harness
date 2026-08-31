@@ -141,28 +141,93 @@ load_credentials() {
   return 0
 }
 
-push_table() {
-  local table="$1" rows
-  rows="$(spool_rows "$table")"
-  [ "$rows" != "[]" ] || return 0
-  printf '%s' "$rows" | curl -sS -X POST "$MOA_SUPABASE_URL/rest/v1/$table" \
-    --connect-timeout 1 --max-time 2 \
+push_log() {
+  printf '%s\t%s\t%s\t%s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" >>"$store/push.log" 2>/dev/null
+  return 0
+}
+
+# 표준입력의 JSON 배열을 보내고 HTTP 상태 코드만 표준출력에 냅니다. 본문은 $2 에 씁니다.
+# curl 은 HTTP 400 에도 exit 0 으로 끝나므로 코드를 직접 봐야 합니다.
+post_rows() {
+  local table="$1" body_file="$2" code
+  code="$(curl -sS -o "$body_file" -w '%{http_code}' \
+    -X POST "$MOA_SUPABASE_URL/rest/v1/$table" \
+    --connect-timeout 1 --max-time 5 \
     -H "apikey: $MOA_SUPABASE_KEY" \
     -H "Authorization: Bearer $MOA_SUPABASE_KEY" \
     -H "Content-Type: application/json" \
     -H "Prefer: resolution=merge-duplicates" \
-    --data-binary @- >/dev/null 2>&1 || return 0
-  spool_drop "$table"
+    --data-binary @- 2>/dev/null)"
+  printf '%s' "${code:-000}"
+  return 0
+}
+
+# 배치가 거절되면 한 행 때문에 배치 전체를 잃지 않도록 행 단위로 다시 보냅니다.
+# hook 경로에서는 호출하지 않습니다 — hook timeout 이 5초입니다.
+push_rows_individually() {
+  local table="$1" rows="$2" n i row code body keep sent rej tmp
+  n="$(printf '%s' "$rows" | jq 'length' 2>/dev/null)" || return 0
+  [ -n "$n" ] && [ "$n" -gt 0 ] 2>/dev/null || return 0
+  keep="$(mktemp "$store/.keep.XXXXXX")" || return 0
+  sent="$(mktemp "$store/.newsent.XXXXXX")" || { rm -f "$keep"; return 0; }
+  rej="$(mktemp "$store/.newrej.XXXXXX")" || { rm -f "$keep" "$sent"; return 0; }
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    row="$(printf '%s' "$rows" | jq -c ".[$i]" 2>/dev/null)"
+    if [ -z "$row" ]; then i=$(( i + 1 )); continue; fi
+    body="$(mktemp "$store/.body.XXXXXX")" || break
+    code="$(printf '[%s]' "$row" | post_rows "$table" "$body")"
+    push_log "$table" 1 "$code"
+    case "$code" in
+      2??) jq -nc --arg t "$table" --argjson r "$row" \
+             '{table:$t,row:$r}' >>"$sent" 2>/dev/null ;;
+      4??) jq -nc --arg t "$table" --argjson r "$row" --arg code "$code" \
+             --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+             --arg body "$(head -c 500 "$body" 2>/dev/null)" \
+             '{table:$t,row:$r,rejected_at:$at,http_code:$code,response:$body}' \
+             >>"$rej" 2>/dev/null ;;
+      *)   jq -nc --arg t "$table" --argjson r "$row" \
+             '{table:$t,row:$r}' >>"$keep" 2>/dev/null ;;
+    esac
+    rm -f "$body"
+    i=$(( i + 1 ))
+  done
+  [ -s "$sent" ] && cat "$sent" >>"$sent_file" 2>/dev/null
+  [ -s "$rej" ] && cat "$rej" >>"$store/rejected.jsonl" 2>/dev/null
+  tmp="$(mktemp "$store/.spool.XXXXXX")" || { rm -f "$keep" "$sent" "$rej"; return 0; }
+  { jq -c --arg t "$table" 'select(.table != $t)' "$spool_file" 2>/dev/null
+    cat "$keep" 2>/dev/null; } >"$tmp" 2>/dev/null
+  mv "$tmp" "$spool_file" 2>/dev/null || rm -f "$tmp"
+  rm -f "$keep" "$sent" "$rej"
+  return 0
+}
+
+# retry_rows 가 "rows" 면 배치 실패 시 행 단위로 재시도합니다.
+push_table() {
+  local table="$1" retry_rows="${2:-}" rows count body code
+  rows="$(spool_rows "$table")"
+  [ "$rows" != "[]" ] || return 0
+  count="$(printf '%s' "$rows" | jq 'length' 2>/dev/null)" || count=0
+  body="$(mktemp "$store/.body.XXXXXX")" || return 0
+  code="$(printf '%s' "$rows" | post_rows "$table" "$body")"
+  rm -f "$body"
+  push_log "$table" "$count" "$code"
+  case "$code" in
+    2??) spool_drop "$table"; return 0 ;;
+  esac
+  [ "$retry_rows" = rows ] || return 0
+  push_rows_individually "$table" "$rows"
   return 0
 }
 
 push_spool() {
+  local retry_rows="${1:-}" t
   load_credentials
   [ -n "${MOA_SUPABASE_URL:-}" ] && [ -n "${MOA_SUPABASE_KEY:-}" ] || return 0
   [ -s "$spool_file" ] || return 0
-  local t
   for t in session interval interval_skill interval_subagent; do
-    push_table "$t"
+    push_table "$t" "$retry_rows"
   done
   return 0
 }

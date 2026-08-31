@@ -357,8 +357,13 @@ metrics)
   ;;
 
 flush)
-  push_spool
+  push_spool rows
   printf 'spool: %s\n' "$([ -r "$spool_file" ] && wc -l <"$spool_file" || printf 0)"
+  printf 'rejected: %s\n' "$([ -r "$store/rejected.jsonl" ] && wc -l <"$store/rejected.jsonl" || printf 0)"
+  if [ -r "$store/push.log" ]; then
+    printf '최근 전송\n'
+    tail -10 "$store/push.log" | awk -F'\t' '{printf "  %s  %-18s %4s행  HTTP %s\n", $1, $2, $3, $4}'
+  fi
   ;;
 
 *) die 2 "사용법: transition.sh start|hook-start|hook-end|hook-subagent-start|hook-subagent-stop|status|metrics|flush" ;;

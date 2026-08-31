@@ -143,8 +143,14 @@ order by a.started_at desc;
 ## 실패와 재전송
 
 - 자격증명이 없거나 Supabase가 응답하지 않으면 행은 `spool.jsonl`에 남고 본 작업은 계속됩니다.
-- 성공한 테이블의 줄만 `sent.jsonl`로 옮깁니다. 일부 테이블만 실패하면 실패한 테이블만 다음
-  `SessionStart`, 상태 전환 또는 `flush`에서 다시 보냅니다.
+- HTTP 2xx 를 받은 테이블의 줄만 `sent.jsonl`로 옮깁니다.
+- 4xx(영구 실패)는 `rejected.jsonl`로 옮기고 응답 본문 앞 500자를 함께 남깁니다. 다시 보내지
+  않습니다. 원인을 고친 뒤 그 파일의 `row`만 `spool.jsonl`로 되돌려 재전송합니다.
+- 5xx와 네트워크 실패는 `spool.jsonl`에 남겨 다음 `SessionStart`, 상태 전환, `flush`에서
+  재시도합니다.
+- 전송 시도는 `push.log`에 `시각·테이블·행수·HTTP 코드`로 남습니다. 자격증명은 남기지 않습니다.
+- `moa-transition flush`는 배치가 거절되면 **행 단위로 다시 보냅니다.** 한 행이 잘못돼 배치
+  전체를 잃지 않게 합니다. hook 경로에서는 5초 timeout 때문에 배치만 시도합니다.
 - 요청은 primary key 기준 upsert이므로 같은 spool을 다시 보내도 행 수가 계속 늘지 않습니다.
 - `sent.jsonl`은 metrics를 위해 유지됩니다. 삭제하면 이미 보낸 로컬 구간이 `/moa:metrics`에서
   보이지 않습니다.
