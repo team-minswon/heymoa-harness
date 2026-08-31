@@ -780,6 +780,49 @@ jq -e 'select(.table == "session") | .row
   && ok "session 행이 repo·branch 로 작업 위치를 남긴다" \
   || bad "session 행에 repo·branch 가 없습니다"
 
+head_ "측정 실패는 0 이 아니라 NULL 이다"
+ut="$mt/usage-test"; mkdir -p "$ut"
+jq -nc '{hook_event_name:"SessionStart",session_id:"nousage",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR="$ut" MOA_WORKFLOW_KEY=nousage MOA_LAUNCHER_DIR="$mt/bin" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$ut" MOA_WORKFLOW_KEY=nousage \
+  "$S/transition.sh" start --state implementing --scope U-1 >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$ut" MOA_WORKFLOW_KEY=nousage \
+  "$S/transition.sh" start --state testing --scope U-1 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .input == null and .output == null and .cached == null and .cache_write == null
+    and .usage_source == "no-transcript"' \
+  "$ut/spool.jsonl" >/dev/null 2>&1 \
+  && ok "transcript 가 없으면 토큰이 NULL 이고 usage_source 가 no-transcript 다" \
+  || bad "못 잰 토큰이 0 으로 기록됩니다"
+
+gt="$mt/usage-gone"; mkdir -p "$gt"
+jq -nc --arg p "$mt/does-not-exist.jsonl" \
+  '{hook_event_name:"SessionStart",session_id:"gone",transcript_path:$p}' \
+  | MOA_WORKFLOW_DIR="$gt" MOA_WORKFLOW_KEY=gone MOA_LAUNCHER_DIR="$mt/bin" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$gt" MOA_WORKFLOW_KEY=gone \
+  "$S/transition.sh" start --state implementing --scope U-2 >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$gt" MOA_WORKFLOW_KEY=gone \
+  "$S/transition.sh" start --state testing --scope U-2 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing") | .usage_source == "unreadable"' \
+  "$gt/spool.jsonl" >/dev/null 2>&1 \
+  && ok "transcript 를 못 읽으면 usage_source 가 unreadable 이다" \
+  || bad "읽기 실패가 구분되지 않습니다"
+
+jq -e 'select(.table == "interval") | .row
+  | select(.session_id == "claude" and .state == "writing-a-prd")
+  | .usage_source == "ok" and .input == 15' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "정상 측정은 usage_source 가 ok 다" || bad "정상 측정 표시가 없습니다"
+jq -e 'select(.table == "interval") | .row
+  | select(.session_id == "codex" and .state == "implementation")
+  | .usage_source == "codex-total"' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "Codex 는 usage_source 가 codex-total 이다" || bad "Codex 측정 출처가 없습니다"
+
 rm -rf "$mt"
 
 printf '\n'

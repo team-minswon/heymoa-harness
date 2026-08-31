@@ -128,7 +128,8 @@ resolve_session_source() {
 usage_for() {
   local runtime="$1" main="$2" sub
   main="$(resolve_path "$main")"
-  [ "$main" != "-" ] && [ -r "$main" ] || { printf '0\t0\t0\t0\n'; return; }
+  if [ "$main" = "-" ]; then printf '0\t0\t0\t0\n'; return 3; fi
+  if [ ! -r "$main" ]; then printf '0\t0\t0\t0\n'; return 4; fi
 
   if [ "$runtime" = codex ]; then
     jq -r '
@@ -137,7 +138,7 @@ usage_for() {
       | [(.input_tokens // 0), (.output_tokens // 0),
          (.cached_input_tokens // 0), (.cache_write_input_tokens // 0)] | @tsv
     ' "$main" 2>/dev/null | tail -1
-    return
+    return 0
   fi
 
   sub="${main%.jsonl}/subagents"
@@ -151,12 +152,24 @@ usage_for() {
          ($u.cache_read_input_tokens // 0), ($u.cache_creation_input_tokens // 0)] | @tsv
     ' "$file" 2>/dev/null
   done | awk -F'\t' -v OFS='\t' '{a+=$1;b+=$2;c+=$3;d+=$4} END {print a+0,b+0,c+0,d+0}'
+  return 0
+}
+
+usage_source_of() {
+  local runtime="$1" rc="$2"
+  case "$rc" in
+    0) [ "$runtime" = codex ] && printf 'codex-total' || printf 'ok' ;;
+    3) printf 'no-transcript' ;;
+    *) printf 'unreadable' ;;
+  esac
+  return 0
 }
 
 close_active() {
   local outcome="${1:-session-ended}"
   local status interval_id runtime session_id transcript cwd state scope started started_epoch
   local baseline current input output cached cache_write seconds ended seq src
+  local usage_rc usage_source baseline_source tokens
   [ -r "$active" ] || return 0
   status="$(jq -r '.status // ""' "$active")"
   [ "$status" = working ] || return 0
@@ -180,14 +193,24 @@ close_active() {
   started="$(jq -r '.startedAt' "$active")"
   started_epoch="$(jq -r '.startedAtEpoch' "$active")"
   baseline="$(jq -r '.baseline | [.input,.output,.cached,.cacheWrite] | @tsv' "$active")"
-  current="$(usage_for "$runtime" "$transcript")"
+  current="$(usage_for "$runtime" "$transcript")"; usage_rc=$?
   [ -n "$current" ] || current=$'0\t0\t0\t0'
+  usage_source="$(usage_source_of "$runtime" "$usage_rc")"
+  baseline_source="$(jq -r '.baselineSource // "ok"' "$active")"
+  # 시작이나 끝 중 하나라도 못 쟀으면 차이가 의미 없습니다.
+  case "$baseline_source" in ok|codex-total) ;; *) usage_source="$baseline_source" ;; esac
   read -r input output cached cache_write < <(
     awk -F'\t' -v OFS='\t' -v base="$baseline" -v cur="$current" '
       BEGIN {
         split(base,b,"\t"); split(cur,c,"\t")
         for (i=1;i<=4;i++) {d=c[i]-b[i]; if (d<0) d=0; printf "%s%s",d,(i<4?OFS:ORS)}
       }')
+  case "$usage_source" in
+    ok|codex-total) tokens="$(jq -nc --argjson i "${input:-0}" --argjson o "${output:-0}" \
+        --argjson c "${cached:-0}" --argjson w "${cache_write:-0}" \
+        '{input:$i,output:$o,cached:$c,cache_write:$w}')" ;;
+    *) tokens='{"input":null,"output":null,"cached":null,"cache_write":null}' ;;
+  esac
   ended="$(now)"
   seconds=$(( $(date +%s) - started_epoch ))
   seq="$(jq -r '.seq // 0' "$active")"
@@ -202,8 +225,7 @@ close_active() {
     --arg state "$state" --arg scope "$scope" \
     --arg started_at "$started" --arg ended_at "$ended" \
     --argjson seconds "$seconds" --argjson schema_version 2 \
-    --argjson input "$input" --argjson output "$output" \
-    --argjson cached "$cached" --argjson cache_write "$cache_write" \
+    --argjson tokens "$tokens" --arg usage_source "$usage_source" \
     --argjson seq "$seq" --arg outcome "$outcome" \
     --arg model "$i_model" --arg effort "$i_effort" --arg enrichment "$i_enrich" \
     --argjson denials "${i_denials:-0}" --argjson hook_errors "${i_hookerr:-0}" \
@@ -212,9 +234,9 @@ close_active() {
       session_source:$session_source,
       schema_version:$schema_version,
       state:$state,scope:$scope,started_at:$started_at,ended_at:$ended_at,
-      seconds:$seconds,input:$input,output:$output,cached:$cached,cache_write:$cache_write,
+      seconds:$seconds,usage_source:$usage_source,
       seq:$seq,outcome:$outcome,model:$model,effort:$effort,enrichment:$enrichment,
-      denials:$denials,hook_errors:$hook_errors}')"
+      denials:$denials,hook_errors:$hook_errors} + $tokens')"
 
   jq --arg at "$ended" '.status="closed" | .endedAt=$at' "$active" | atomic_json "$active"
 }
@@ -375,11 +397,13 @@ start)
     transcript="$(jq -r '.transcriptPath // "-"' "$session")"
     cwd="$(jq -r '.cwd // "-"' "$session")"
   fi
-  usage="$(usage_for "$runtime" "$transcript")"; [ -n "$usage" ] || usage=$'0\t0\t0\t0'
+  usage="$(usage_for "$runtime" "$transcript")"; usage_rc=$?
+  [ -n "$usage" ] || usage=$'0\t0\t0\t0'
+  baseline_source="$(usage_source_of "$runtime" "$usage_rc")"
   IFS=$'\t' read -r input output cached cache_write <<<"$usage"
   interval_id="$(openssl rand -hex 16)" || die 2 "interval ID를 만들지 못했습니다."
   seq_no=0
-  if [ -r "$session" ]; then
+  if [ "$resolved_source" != orphan ] && [ -r "$session" ]; then
     seq_no="$(jq -r '.seq // 0' "$session")"
     seq_no=$(( seq_no + 1 ))
     jq --argjson n "$seq_no" '.seq = $n' "$session" | atomic_json "$session"
@@ -388,9 +412,10 @@ start)
     --arg runtime "$runtime" --arg sessionId "$session_id" --arg transcriptPath "$transcript" --arg cwd "$cwd" \
     --argjson epoch "$(date +%s)" --argjson input "${input:-0}" --argjson output "${output:-0}" \
     --argjson cached "${cached:-0}" --argjson cacheWrite "${cache_write:-0}" --argjson seq "$seq_no" \
-    --arg sessionSource "$resolved_source" \
+    --arg sessionSource "$resolved_source" --arg baselineSource "$baseline_source" \
     '{version:1,status:"working",intervalId:$intervalId,state:$state,scope:$scope,startedAt:$at,startedAtEpoch:$epoch,
       runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,seq:$seq,sessionSource:$sessionSource,
+      baselineSource:$baselineSource,
       baseline:{input:$input,output:$output,cached:$cached,cacheWrite:$cacheWrite}}' \
     | atomic_json "$active"
   push_spool
