@@ -10,7 +10,7 @@
       "name": "moa",
       "source": "./",
       "description": "기획·합의 문서 파이프라인과 개발 계측",
-      "version": "0.2.0"
+      "version": "0.2.1"
     }
   ]
 }
