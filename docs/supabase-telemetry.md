@@ -144,8 +144,13 @@ order by a.started_at desc;
 
 - 자격증명이 없거나 Supabase가 응답하지 않으면 행은 `spool.jsonl`에 남고 본 작업은 계속됩니다.
 - HTTP 2xx 를 받은 테이블의 줄만 `sent.jsonl`로 옮깁니다.
-- 4xx(영구 실패)는 `rejected.jsonl`로 옮기고 응답 본문 앞 500자를 함께 남깁니다. 다시 보내지
-  않습니다. 원인을 고친 뒤 그 파일의 `row`만 `spool.jsonl`로 되돌려 재전송합니다.
+- `moa-transition flush`가 행 단위로 재시도하는 과정에서 4xx(영구 실패)로 거절된 행은
+  `rejected.jsonl`로 옮기고 응답 본문 앞 500자를 함께 남깁니다. 다시 보내지 않습니다. 원인을
+  고친 뒤 그 파일의 `row`만 `spool.jsonl`로 되돌려 재전송합니다.
+- hook 경로(`SessionStart`·`SessionEnd`·상태 전환)는 5초 예산 때문에 배치 전송만 시도합니다.
+  배치가 4xx 로 거절되면 행을 격리하지 않고 `spool.jsonl` 에 남깁니다. Supabase 스키마나 RLS
+  가 아직 안 맞아서 나는 4xx 는 고친 뒤 다음 전송에서 그대로 복구되기 때문입니다. 영구적으로
+  잘못된 행을 격리하려면 `moa-transition flush` 를 한 번 실행합니다.
 - 5xx와 네트워크 실패는 `spool.jsonl`에 남겨 다음 `SessionStart`, 상태 전환, `flush`에서
   재시도합니다.
 - 전송 시도는 `push.log`에 `시각·테이블·행수·HTTP 코드`로 남습니다. 자격증명은 남기지 않습니다.

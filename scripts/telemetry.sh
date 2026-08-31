@@ -150,10 +150,10 @@ push_log() {
 # 표준입력의 JSON 배열을 보내고 HTTP 상태 코드만 표준출력에 냅니다. 본문은 $2 에 씁니다.
 # curl 은 HTTP 400 에도 exit 0 으로 끝나므로 코드를 직접 봐야 합니다.
 post_rows() {
-  local table="$1" body_file="$2" code
+  local table="$1" body_file="$2" max_time="${3:-2}" code
   code="$(curl -sS -o "$body_file" -w '%{http_code}' \
     -X POST "$MOA_SUPABASE_URL/rest/v1/$table" \
-    --connect-timeout 1 --max-time 5 \
+    --connect-timeout 1 --max-time "$max_time" \
     -H "apikey: $MOA_SUPABASE_KEY" \
     -H "Authorization: Bearer $MOA_SUPABASE_KEY" \
     -H "Content-Type: application/json" \
@@ -177,7 +177,7 @@ push_rows_individually() {
     row="$(printf '%s' "$rows" | jq -c ".[$i]" 2>/dev/null)"
     if [ -z "$row" ]; then i=$(( i + 1 )); continue; fi
     body="$(mktemp "$store/.body.XXXXXX")" || break
-    code="$(printf '[%s]' "$row" | post_rows "$table" "$body")"
+    code="$(printf '[%s]' "$row" | post_rows "$table" "$body" 5)"
     push_log "$table" 1 "$code"
     case "$code" in
       2??) jq -nc --arg t "$table" --argjson r "$row" \
