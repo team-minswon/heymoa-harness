@@ -13,18 +13,46 @@ die() { printf '%s\n' "$2" >&2; exit "$1"; }
 command -v jq >/dev/null 2>&1 || die 2 "jq 가 필요합니다."
 command -v openssl >/dev/null 2>&1 || die 2 "openssl 이 필요합니다."
 
-run_key() {
-  local raw
-  raw="${MOA_WORKFLOW_KEY:-}"
-  [ -n "$raw" ] || raw="${CLAUDE_CODE_SESSION_ID:-}"
-  [ -n "$raw" ] || raw="${CODEX_SESSION_ID:-}"
-  [ -n "$raw" ] || raw="cwd-$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
-  printf '%s' "$raw" | tr -c 'A-Za-z0-9._-' '_'
+index_dir="$store/index"
+
+cwd_hash() {
+  printf 'cwd-%s' "$(printf '%s' "${PWD:-unknown}" | cksum | awk '{print $1}')"
 }
 
-dir="$store/$(run_key)"
-session="$dir/session.json"
-active="$dir/active.json"
+index_file() { printf '%s/%s' "$index_dir" "$(cwd_hash)"; }
+
+sanitize_key() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }
+
+set_dir() {
+  dir="$store/$(sanitize_key "$1")"
+  session="$dir/session.json"
+  active="$dir/active.json"
+}
+
+# hook 은 payload 의 session_id 를 권위 있는 값으로 씁니다. Codex 가 CODEX_SESSION_ID 를
+# 환경에 넣지 않아, 환경변수만 보면 한 머신의 모든 Codex 세션이 cwd 해시 하나를 공유합니다.
+hook_key() {
+  local payload_id="${1:-}"
+  if [ -n "${MOA_WORKFLOW_KEY:-}" ]; then printf '%s' "$MOA_WORKFLOW_KEY"; return 0; fi
+  if [ -n "$payload_id" ] && [ "$payload_id" != "-" ]; then printf '%s' "$payload_id"; return 0; fi
+  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_CODE_SESSION_ID"; return 0; fi
+  if [ -n "${CODEX_SESSION_ID:-}" ]; then printf '%s' "$CODEX_SESSION_ID"; return 0; fi
+  cwd_hash
+}
+
+# payload 가 없는 CLI 경로입니다. hook 이 남긴 index 를 마지막 단서로 씁니다.
+start_key() {
+  local k
+  if [ -n "${MOA_WORKFLOW_KEY:-}" ]; then printf '%s\thook\n' "$MOA_WORKFLOW_KEY"; return 0; fi
+  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s\thook\n' "$CLAUDE_CODE_SESSION_ID"; return 0; fi
+  if [ -n "${CODEX_SESSION_ID:-}" ]; then printf '%s\thook\n' "$CODEX_SESSION_ID"; return 0; fi
+  k="$(cat "$(index_file)" 2>/dev/null)"
+  if [ -n "$k" ]; then printf '%s\tindex\n' "$k"; return 0; fi
+  printf '%s\torphan\n' "$(cwd_hash)"
+}
+
+IFS=$'\t' read -r session_key session_source < <(start_key)
+set_dir "$session_key"
 
 # shellcheck source=./telemetry.sh
 . "$here/scripts/telemetry.sh"
@@ -202,7 +230,7 @@ hook-start)
   started_at="$(now)"
   session_row="$(jq -nc \
     --arg session_id "$session_id" --arg runtime "$runtime" \
-    --arg started_at "$started_at" --arg workflow_key "$(run_key)" \
+    --arg started_at "$started_at" --arg workflow_key "$(sanitize_key "$(hook_key)")" \
     --arg actor "$(actor_of)" \
     --arg repo "$(repo_ctx MOA_REPO)" --arg branch "$(repo_ctx MOA_BRANCH)" \
     --arg harness_rev "$(git -C "$here" rev-parse --short HEAD 2>/dev/null || printf '-')" \

@@ -307,6 +307,14 @@ case "$key_injected" in
   *injected*) ok "MOA_WORKFLOW_KEY 가 세션 env 보다 우선한다" ;;
   *) bad "MOA_WORKFLOW_KEY 주입이 무시됩니다" ;;
 esac
+
+# Codex 는 CODEX_SESSION_ID 를 프로세스 환경에 넣지 않습니다. 셋 다 비면 예전에는
+# 모든 세션이 cwd 해시 하나를 공유해 서로의 session.json 을 덮어썼습니다.
+key_bare="$(key_of)"
+case "$key_bare" in
+  *cwd-*) ok "환경변수가 전부 없으면 cwd 키로 떨어진다" ;;
+  *) bad "환경변수가 없을 때 키가 cwd 기반이 아닙니다: $key_bare" ;;
+esac
 rm -rf "$kt"
 
 head_ "계측"
