@@ -854,6 +854,42 @@ jq -e 'select(.table == "interval") | .row
   "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "Codex 는 usage_source 가 codex-total 이다" || bad "Codex 측정 출처가 없습니다"
 
+head_ "state 어휘"
+ct="$mt/canon"; mkdir -p "$ct"
+jq -nc '{hook_event_name:"SessionStart",session_id:"canon",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon MOA_LAUNCHER_DIR="$mt/bin" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+for s in implement made-up-state; do
+  MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
+    "$S/transition.sh" start --state "$s" --scope C-1 >/dev/null 2>&1
+done
+MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
+  "$S/transition.sh" start --state testing --scope C-1 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implement")
+  | .state_canonical == "implementing"' "$ct/spool.jsonl" >/dev/null 2>&1 \
+  && ok "alias 를 canonical 로 바꾸고 원본 state 를 보존한다" \
+  || bad "alias 가 canonical 로 매핑되지 않습니다"
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "made-up-state") | .state_canonical == null' \
+  "$ct/spool.jsonl" >/dev/null 2>&1 \
+  && ok "사전에 없는 이름은 state_canonical 이 null 이다" \
+  || bad "미등록 이름 처리가 잘못됐습니다"
+MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
+  "$S/transition.sh" start --state another-unknown --scope C-1 >/dev/null 2>&1
+[ $? = 0 ] \
+  && ok "사전에 없어도 상태 전환을 막지 않는다" \
+  || bad "미등록 이름이 상태 전환을 막습니다"
+MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
+  "$S/transition.sh" start --state yet-another --scope C-1 2>&1 >/dev/null \
+  | grep -q . \
+  && ok "사전에 없으면 stderr 로 알린다" || bad "미등록 이름에 안내가 없습니다"
+jq -e '(.canonical | length) > 0 and (.alias | type == "object")' \
+  "$here/registry/states.json" >/dev/null 2>&1 \
+  && ok "state 사전이 읽힌다" || bad "registry/states.json 이 깨졌습니다"
+jq -e '[.alias[]] - .canonical | length == 0' "$here/registry/states.json" >/dev/null 2>&1 \
+  && ok "모든 alias 가 canonical 을 가리킨다" || bad "canonical 에 없는 alias 대상이 있습니다"
+
 rm -rf "$mt"
 
 printf '\n'

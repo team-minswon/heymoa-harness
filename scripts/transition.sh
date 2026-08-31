@@ -105,6 +105,18 @@ migrate_measurements_once() {
   return 0
 }
 
+# 사전에 있으면 canonical 이름을, 없으면 빈 문자열을 냅니다. 거부하지 않습니다.
+# 하네스는 관문이 아니라 안내입니다 — 미등록 이름은 원본을 그대로 싣고 리포트에 드러납니다.
+canonical_state() {
+  local raw="$1" reg="$here/registry/states.json"
+  [ -r "$reg" ] || return 0
+  jq -r --arg s "$raw" '
+    if (.canonical | index($s)) then $s
+    elif (.alias | has($s)) then .alias[$s]
+    else empty end' "$reg" 2>/dev/null
+  return 0
+}
+
 valid_state() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
 }
@@ -167,7 +179,7 @@ usage_source_of() {
 
 close_active() {
   local outcome="${1:-session-ended}"
-  local status interval_id runtime session_id transcript cwd state scope started started_epoch
+  local status interval_id runtime session_id transcript cwd state state_canonical scope started started_epoch
   local baseline current input output cached cache_write seconds ended seq src
   local usage_rc usage_source baseline_source tokens active_sec active_json
   [ -r "$active" ] || return 0
@@ -189,6 +201,7 @@ close_active() {
   transcript="$(jq -r '.transcriptPath // "-"' "$active")"
   cwd="$(jq -jr '.cwd // "-"' "$active" | tr '\t\r\n' '___')"
   state="$(jq -r '.state' "$active")"
+  state_canonical="$(jq -r '.stateCanonical // ""' "$active")"
   scope="$(jq -r '.scope' "$active")"
   started="$(jq -r '.startedAt' "$active")"
   started_epoch="$(jq -r '.startedAtEpoch' "$active")"
@@ -234,7 +247,7 @@ close_active() {
   spool_append interval "$(jq -nc \
     --arg interval_id "$interval_id" --arg session_id "$session_id" \
     --arg session_source "$src" \
-    --arg state "$state" --arg scope "$scope" \
+    --arg state "$state" --arg state_canonical "$state_canonical" --arg scope "$scope" \
     --arg started_at "$started" --arg ended_at "$ended" \
     --argjson seconds "$seconds" --argjson schema_version 2 \
     --argjson tokens "$tokens" --arg usage_source "$usage_source" \
@@ -246,7 +259,8 @@ close_active() {
       session_id:(if $session_id == "-" or $session_source == "orphan" then null else $session_id end),
       session_source:$session_source,
       schema_version:$schema_version,
-      state:$state,scope:$scope,started_at:$started_at,ended_at:$ended_at,
+      state:$state,state_canonical:(if $state_canonical == "" then null else $state_canonical end),
+      scope:$scope,started_at:$started_at,ended_at:$ended_at,
       seconds:$seconds,active_seconds:$active_seconds,usage_source:$usage_source,
       seq:$seq,outcome:$outcome,model:$model,effort:$effort,enrichment:$enrichment,
       denials:$denials,hook_errors:$hook_errors} + $tokens')"
@@ -389,6 +403,9 @@ start)
   done
   [ -n "$state" ] && [ -n "$scope" ] || die 2 "--state와 --scope가 필요합니다."
   valid_state "$state" || die 2 "상태 이름이 올바르지 않습니다: $state"
+  state_canonical="$(canonical_state "$state")"
+  [ -n "$state_canonical" ] || printf '%s\n' \
+    "안내: '$state' 는 registry/states.json 에 없습니다. 집계에서 빠집니다." >&2
 
   if [ -r "$active" ]; then
     current_state="$(jq -r '.state // ""' "$active")"
@@ -421,12 +438,13 @@ start)
     seq_no=$(( seq_no + 1 ))
     jq --argjson n "$seq_no" '.seq = $n' "$session" | atomic_json "$session"
   fi
-  jq -n --arg intervalId "$interval_id" --arg state "$state" --arg scope "$scope" --arg at "$(now)" \
+  jq -n --arg intervalId "$interval_id" --arg state "$state" --arg stateCanonical "$state_canonical" \
+    --arg scope "$scope" --arg at "$(now)" \
     --arg runtime "$runtime" --arg sessionId "$session_id" --arg transcriptPath "$transcript" --arg cwd "$cwd" \
     --argjson epoch "$(date +%s)" --argjson input "${input:-0}" --argjson output "${output:-0}" \
     --argjson cached "${cached:-0}" --argjson cacheWrite "${cache_write:-0}" --argjson seq "$seq_no" \
     --arg sessionSource "$resolved_source" --arg baselineSource "$baseline_source" \
-    '{version:1,status:"working",intervalId:$intervalId,state:$state,scope:$scope,startedAt:$at,startedAtEpoch:$epoch,
+    '{version:1,status:"working",intervalId:$intervalId,state:$state,stateCanonical:$stateCanonical,scope:$scope,startedAt:$at,startedAtEpoch:$epoch,
       runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,cwd:$cwd,seq:$seq,sessionSource:$sessionSource,
       baselineSource:$baselineSource,
       baseline:{input:$input,output:$output,cached:$cached,cacheWrite:$cacheWrite}}' \
