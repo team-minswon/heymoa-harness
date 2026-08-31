@@ -806,10 +806,11 @@ jq -e --slurpfile _ /dev/null '
 # interval 행에는 cwd 열이 없습니다 — 클론 경로는 사람마다 달라 집계 키가 못 됩니다.
 # session 행의 repo·branch 가 그 자리를 대신합니다.
 jq -e 'select(.table == "session") | .row
-  | (.repo | type == "string") and (.branch | type == "string")' \
+  | (.repo == null or (.repo | type == "string" and . != ""))
+    and (.branch == null or (.branch | type == "string" and . != ""))' \
   "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
-  && ok "session 행이 repo·branch 로 작업 위치를 남긴다" \
-  || bad "session 행에 repo·branch 가 없습니다"
+  && ok "session 행이 repo·branch 로 작업 위치를 남기거나 NULL 이다" \
+  || bad "session 행의 repo·branch 에 빈 문자열이 실립니다"
 
 head_ "측정 실패는 0 이 아니라 NULL 이다"
 ut="$mt/usage-test"; mkdir -p "$ut"
@@ -853,6 +854,18 @@ jq -e 'select(.table == "interval") | .row
   | .usage_source == "codex-total"' \
   "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "Codex 는 usage_source 가 codex-total 이다" || bad "Codex 측정 출처가 없습니다"
+
+head_ "빈 작업 위치는 NULL 이다"
+nt="$mt/nullrepo"; mkdir -p "$nt"
+jq -nc '{hook_event_name:"SessionStart",session_id:"nullrepo",transcript_path:"-",cwd:"/"}' \
+  | ( cd / && MOA_WORKFLOW_DIR="$nt" MOA_WORKFLOW_KEY=nullrepo MOA_LAUNCHER_DIR="$mt/bin" \
+      "$S/transition.sh" hook-start claude >/dev/null 2>&1 )
+jq -e 'select(.table == "session") | .row
+  | (.repo == null or (.repo | type == "string" and . != ""))
+    and (.branch == null or (.branch | type == "string" and . != ""))' \
+  "$nt/spool.jsonl" >/dev/null 2>&1 \
+  && ok "repo·branch 는 값이 있거나 NULL 이다" \
+  || bad "repo·branch 에 빈 문자열이 실립니다"
 
 head_ "state 어휘"
 ct="$mt/canon"; mkdir -p "$ct"

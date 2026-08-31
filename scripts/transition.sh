@@ -310,7 +310,9 @@ hook-start)
     --arg harness_rev "$(git -C "$here" rev-parse --short HEAD 2>/dev/null || printf '-')" \
     --arg runtime_version "$(printf '%s' "$payload" | jq -r '.version // "-"' 2>/dev/null)" \
     '{session_id:$session_id,runtime:$runtime,started_at:$started_at,
-      workflow_key:$workflow_key,actor:$actor,repo:$repo,branch:$branch,
+      workflow_key:$workflow_key,actor:$actor,
+      repo:(if $repo == "" then null else $repo end),
+      branch:(if $branch == "" then null else $branch end),
       harness_rev:$harness_rev,runtime_version:$runtime_version}')"
   jq -n --arg runtime "$runtime" --arg sessionId "$session_id" \
     --arg transcriptPath "$transcript" --arg cwd "$cwd" --arg at "$started_at" \
