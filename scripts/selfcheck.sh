@@ -806,7 +806,8 @@ jq -e --slurpfile _ /dev/null '
 # interval 행에는 cwd 열이 없습니다 — 클론 경로는 사람마다 달라 집계 키가 못 됩니다.
 # session 행의 repo·branch 가 그 자리를 대신합니다.
 jq -e 'select(.table == "session") | .row
-  | (.repo == null or (.repo | type == "string" and . != ""))
+  | has("repo") and has("branch")
+    and (.repo == null or (.repo | type == "string" and . != ""))
     and (.branch == null or (.branch | type == "string" and . != ""))' \
   "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "session 행이 repo·branch 로 작업 위치를 남기거나 NULL 이다" \
@@ -861,7 +862,8 @@ jq -nc '{hook_event_name:"SessionStart",session_id:"nullrepo",transcript_path:"-
   | ( cd / && MOA_WORKFLOW_DIR="$nt" MOA_WORKFLOW_KEY=nullrepo MOA_LAUNCHER_DIR="$mt/bin" \
       "$S/transition.sh" hook-start claude >/dev/null 2>&1 )
 jq -e 'select(.table == "session") | .row
-  | (.repo == null or (.repo | type == "string" and . != ""))
+  | has("repo") and has("branch")
+    and (.repo == null or (.repo | type == "string" and . != ""))
     and (.branch == null or (.branch | type == "string" and . != ""))' \
   "$nt/spool.jsonl" >/dev/null 2>&1 \
   && ok "repo·branch 는 값이 있거나 NULL 이다" \
