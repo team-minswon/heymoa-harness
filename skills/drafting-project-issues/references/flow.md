@@ -57,7 +57,7 @@ $HOME/.heymoa/moa/scripts/docs-commit.sh --finish \
   --body-file <PR 본문 파일>
 ```
 
-PR 본문에는 다음을 적습니다.
+PR 본문 양식은 `$HOME/.heymoa/moa/rules/writing-a-pr.md`가 정합니다. 여기에 더해 다음을 적습니다.
 
 - 사용자에게 달라지는 결과
 - 검토할 문서와 변경된 계약·데이터·운영 경계

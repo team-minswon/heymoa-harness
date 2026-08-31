@@ -4,7 +4,7 @@
 
 - **저장**: `projects/PRO-N-<이름>/docs/README.md`와 선택한 문서입니다.
 - **양식**: `references/catalog.md`로 고른 양식만 같은 폴더에서 읽습니다.
-- **동기화**: PRD와 같은 docs worktree·브랜치를 이어 쓰고 `--checkpoint`로 로컬 커밋만
+- **동기화**: PRD와 같은 docs worktree·브랜치를 이어 쓰고 `--checkpoint`로 commit과 push까지
   남깁니다. PR은 다음 `drafting-project-issues` 단계가 엽니다.
 
 ## 1. 세션을 시작합니다

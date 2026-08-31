@@ -1,7 +1,8 @@
 # 제목 — 여기는 순서에 관한 문서다
 
 - 이슈: [APP-nnn](https://linear.app/minswon/issue/APP-nnn)
-- spec: docs `origin/main:projects/PRO-N-<이름>/spec/APP-nnn/spec.md` @ `3627661`
+- spec: docs `<읽은 ref>:projects/PRO-N-<이름>/spec/APP-nnn/spec.md` @ `<SHA>`
+  <!-- ref 는 실제로 읽은 것을 적는다. 보통 docs/app-nnn/<slug> 브랜치이고, 마감 뒤라면 origin/main 이다 -->
 - 프로젝트 브랜치: `<없음 또는 pro-N/<프로젝트-이름> ← integration branch>`
 - APP 브랜치: `feat/app-nnn/<slug>` ← `<프로젝트 브랜치 또는 부모 APP 브랜치>`
 - 병합: `<APP → base 방식, 프로젝트 브랜치를 쓰면 PRO → integration 방식>`
@@ -27,7 +28,7 @@
 `docs/asyncapi.yaml` 중 필요한 것만 가리킨다. spec 문서를 복사하지 않으며, 새 설계 결정이
 필요하면 plan을 멈추고 spec을 먼저 수정한다.
 
-## 무엇을 건드리나
+## 건드리는 것
 
 | 파일 | 지금 무엇인가 | 무엇으로 바뀌나 |
 |---|---|---|

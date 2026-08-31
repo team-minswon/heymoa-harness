@@ -1,8 +1,6 @@
 {
   "$comment": "레포별 사실의 유일한 정본. 이 값을 다른 곳에 옮겨 적지 않는다 — 사본은 반드시 어긋난다. 필드 의미는 rules/repo-registry.md 에 있다.",
-
   "org": "team-minswon",
-
   "linear": {
     "workspace": "minswon",
     "team": "App",
@@ -10,9 +8,19 @@
     "issueUrl": "https://linear.app/minswon/issue/{key}",
     "projectTitle": "[PRO-{n}] {name}",
     "todoState": "Todo",
-    "blockedState": "Backlog"
+    "blockedState": "Backlog",
+    "priorities": [
+      "1 Urgent",
+      "2 High",
+      "3 Medium",
+      "4 Low"
+    ],
+    "typeLabels": [
+      "Feature",
+      "Bug",
+      "Improvement"
+    ]
   },
-
   "convention": {
     "branch": "{type}/app-{n}/{slug}",
     "projectBranch": "pro-{n}/{project}",
@@ -22,14 +30,15 @@
     "prClose": "Closes APP-{n}",
     "$comment": "조직 표준. APP 브랜치는 PRO 브랜치로 squash merge하고, PRO 브랜치는 integrationBranch로 rebase merge한다. Linear 키는 APP 브랜치와 PR에 필수, 커밋에는 선택이다."
   },
-
   "docs": {
     "github": "team-minswon/docs",
     "defaultRef": "origin/main",
     "refs": {
       "architecture/": "origin/refactor/tech"
     },
-    "writablePrefixes": ["projects/"],
+    "writablePrefixes": [
+      "projects/"
+    ],
     "prdBranch": "docs/pro-{n}/{slug}",
     "specBranch": "docs/app-{n}/{slug}",
     "paths": {
@@ -43,7 +52,6 @@
     },
     "$comment": "writablePrefixes 밖은 읽기만 한다. docs-commit.sh 가 이 경계를 강제한다. refs 는 경로 접두사가 가장 긴 항목이 이긴다 — architecture 가 아직 main 에 없어서 둔 항목이고, 머지되면 지운다."
   },
-
   "repos": {
     "heymoa-server": {
       "github": "team-minswon/heymoa-server",
@@ -76,7 +84,9 @@
       "usesPullRequests": true,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
       "verify": "uv run ruff check . && uv run mypy && uv run lint-imports --cache-dir .cache/import-linter && uv run pytest",
-      "pathAliases": ["heymoa-agent"],
+      "pathAliases": [
+        "heymoa-agent"
+      ],
       "note": "이슈 계층이 곧 브랜치 계층이다. 자식 이슈의 PR 은 dev 가 아니라 부모 이슈 브랜치로 올린다. pytest 에 -m 을 직접 주면 not eval 이 풀려 과금되는 eval 이 같이 돈다. pathAliases 의 heymoa-agent 는 이 레포의 옛 디렉터리 이름이고, 지난 transcript 의 cwd 가 그 이름이라 계측이 그것도 이 레포로 셉니다."
     },
     "heymoa-infra": {

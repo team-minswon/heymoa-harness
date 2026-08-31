@@ -16,30 +16,26 @@
 
 **spec 이 없으면 쓰지 않습니다.** 첫 동작이 그 확인입니다.
 
-```bash
-$HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123
-```
-
-`exit 5` 면 멈추고 "`/moa:decide spec APP-123` 이 먼저입니다"라고 알립니다.
-spec 없이 plan을 쓰면 검토할 설계 기준이 없어 이슈 본문을 반복하게 됩니다.
-
-`--sha`로 **읽은 SHA를 확인하고** plan 머리에 기록합니다.
-
-```bash
-$HOME/.heymoa/moa/scripts/docs-read.sh --sha
-```
-
-## spec PR 이 아직 안 머지됐을 때
-
-`origin/main` 에 spec 이 없고 열린 PR 브랜치에만 있으면, 그 브랜치에서 읽되
-**읽은 ref 를 그대로 plan 머리에 적고** "spec PR 미머지" 를 함께 알립니다.
-어디서 읽었는지가 남으면 나중에 대조가 됩니다.
+spec 은 `writing-a-spec` 이 push 한 **브랜치에 있습니다.** `origin/main` 에는 구현이 끝나고
+`finalizing-an-issue` 가 합친 뒤에야 들어갑니다. 그래서 브랜치를 먼저 읽습니다.
 
 ```bash
 $HOME/.heymoa/moa/scripts/docs-read.sh --ref docs/app-123/<slug> --spec APP-123
+$HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123    # 이미 main 에 합쳐진 경우
 ```
 
-브랜치는 열린 spec PR에서 확인하며 추측하지 않습니다.
+브랜치 이름은 이슈의 **② 설계 확정** 댓글에 있습니다. 추측하지 않습니다. 댓글에도 없고
+`docs.specBranch` 형식으로도 찾지 못하면 사용자에게 묻습니다.
+
+둘 다 `exit 5` 면 멈추고 "`/moa:decide spec APP-123` 이 먼저입니다"라고 알립니다.
+spec 없이 plan을 쓰면 검토할 설계 기준이 없어 이슈 본문을 반복하게 됩니다.
+
+**읽은 ref 와 SHA 를 그대로 plan 머리에 적습니다.** 어디서 읽었는지가 남아야 나중에 spec 이
+바뀌었을 때 대조가 됩니다.
+
+```bash
+$HOME/.heymoa/moa/scripts/docs-read.sh --ref docs/app-123/<slug> --sha
+```
 
 ## spec을 검토합니다
 
@@ -111,18 +107,14 @@ plan 머리의 브랜치와 base는 이렇게 정합니다.
 | `MOA_PROJECT_BRANCHES=false`, `MOA_BRANCH_HIERARCHY=true`, 부모 이슈 있음 | 부모 APP 브랜치 | 기존 부모 계층을 따름 |
 | 그 외 | `MOA_INTEGRATION_BRANCH` | 레포 기존 방식 |
 
-server, web, ai의 기본 경로는 `APP 브랜치 → PRO 브랜치 → dev`입니다. APP 브랜치는
-`squash`, PRO 브랜치는 `rebase`로 병합합니다. 병렬 APP는 같은 PRO 브랜치에서 시작하고
-완료될 때마다 그 PRO 브랜치로 합칩니다.
+병렬 APP는 같은 PRO 브랜치에서 시작하고 완료될 때마다 그 PRO 브랜치로 합칩니다.
 
-APP를 합치기 전에는 최신 base로 rebase하고 해당 APP 검증을 통과합니다. squash commit에는
-APP 번호를 남깁니다. PRO를 dev에 합치기 전에는 최신 dev로 rebase하고 레포의 전체
-`MOA_VERIFY`를 통과합니다. PR을 쓰는 레포는 `Rebase and merge`, PR을 쓰지 않는 레포는
-target worktree에서 `$HOME/.heymoa/moa/scripts/merge-worktree.sh <source-worktree>`로
-마칩니다. PRO 전체를 squash하지 않습니다. 그래야 APP별 squash commit이 dev 기록에도
-각각 남습니다.
+병합 방식과 순서는 `$HOME/.heymoa/moa/rules/merging.md`가 정합니다. plan 머리의 `- 병합:`
+줄에는 그 원칙을 이 이슈에 적용한 결과만 적습니다 — 어느 브랜치로, 어느 방식으로,
+무엇을 통과한 뒤인지입니다.
 
-**브랜치를 실제로 파지 않습니다.** 그건 구현 단계의 일입니다.
+이 표로 정한 브랜치를 **다음 단계에서 실제로 만듭니다.** plan 을 그 브랜치에 올려야
+구현이 시작되기 전에 읽을 수 있습니다.
 
 ## 순서를 쪼갤 때
 
@@ -135,10 +127,85 @@ target worktree에서 `$HOME/.heymoa/moa/scripts/merge-worktree.sh <source-workt
 `MOA_USES_PR=false` 인 레포는 **마지막 관문이 유일한 관문**입니다. CI 가 없으니
 거기서 안 걸리면 아무 데서도 안 걸립니다. 그 사실을 plan 에 적습니다.
 
+## APP 브랜치에 올립니다
+
+plan 은 구현의 입력이므로 구현이 시작되기 전에 원격에 있어야 합니다
+(`$HOME/.heymoa/moa/rules/issue-workflow.md`).
+
+**브랜치를 만들기 직전에 이슈를 먼저 잡습니다.** 상태를 `In Progress` 로 옮기고 `assignee`
+를 채웁니다. 순서를 뒤집으면 브랜치와 원격 plan 이 이미 있는데 이슈는 `Todo` 로 남아, 옆에서
+보는 사람이 아직 아무도 안 잡은 것으로 알고 같은 이슈를 집을 수 있습니다. 이미
+`In Progress` 인 이슈를 배정받았으면 그대로 둡니다.
+
+**base 가 실제로 있는지 먼저 봅니다.** 프로젝트의 첫 APP 이면 PRO 브랜치가 아직 없습니다.
+없는 base 로 `worktree add` 하면 그 자리에서 실패합니다.
+
+```bash
+git -C <레포 루트> fetch origin --prune
+git -C <레포 루트> rev-parse --verify "origin/<base>"   # 없으면 아래로
+```
+
+**없을 때 무엇을 할지는 base 가 무엇이냐에 따라 다릅니다.** 위 표에서 base 는 PRO 브랜치일
+수도 있고 부모 APP 브랜치일 수도 있습니다.
+
+| 없는 base | 무엇을 하나 |
+|---|---|
+| **PRO 브랜치** | `MOA_INTEGRATION_BRANCH` 에서 만들어 올립니다. 프로젝트의 첫 APP 이면 정상입니다 |
+| **부모 APP 브랜치** | 만들지 않고 **멈춥니다.** 부모가 아직 착수되지 않았거나 이미 병합돼 지워진 것이고, 둘은 대응이 다릅니다 |
+
+부모 APP 브랜치가 없으면 그 이슈의 상태를 먼저 확인해 사용자에게 알립니다. 부모가 `Done`
+이면 base 는 부모가 아니라 그 위 단계입니다 — 표를 다시 봅니다. 부모가 아직 진행 중이면
+그 이슈가 브랜치를 올린 뒤에 이 이슈를 착수합니다. **부모 자리에 PRO 브랜치를 만들지
+않습니다.** 계층이 어긋난 채로 굳습니다.
+
+PRO 브랜치를 만들 때 이름은 `MOA_PROJECT_BRANCH_PATTERN` 이 정하고, `{project}` 는 docs
+프로젝트 폴더 접미사 그대로입니다.
+
+```bash
+git -C <레포 루트> push origin "origin/<integration>:refs/heads/<PRO 브랜치>"
+```
+
+`MOA_USES_PR=false` 인 레포는 나중에 로컬 병합의 target 이 될 PRO 워크트리도 함께 만듭니다.
+`merge-worktree.sh` 가 그 트리 안에서 실행돼야 합니다.
+
+```bash
+git -C <레포 루트> fetch origin --prune
+git -C <레포 루트> worktree add <PRO 워크트리 경로> -b <PRO 브랜치> "origin/<PRO 브랜치>"
+```
+
+그다음 base 에서 APP 브랜치를 **워크트리로** 만들고 `plan.md` 와 그 폴더의 보조 문서만
+커밋합니다. 브랜치 이름은 `repo-context.sh` 가 준 `MOA_BRANCH_PATTERN` 형식으로 만듭니다.
+
+**base 는 `origin/` 을 붙여 원격 ref 로 씁니다.** PRO 브랜치를 방금 원격에만 만들었으면
+같은 이름의 로컬 ref 가 없어서 `worktree add` 가 그 자리에서 실패합니다.
+
+```bash
+git -C <레포 루트> worktree add <워크트리 경로> -b <APP 브랜치> "origin/<base>"
+# plan.md 를 그 워크트리 안의 MOA_PLAN_PATH 에 씁니다
+git -C <워크트리 경로> add <MOA_PLAN_PATH 폴더>
+git -C <워크트리 경로> commit -m "docs: 도구 승인 UX 구현 계획을 작성합니다"
+git -C <워크트리 경로> push -u origin <APP 브랜치>
+```
+
+커밋 제목에 이슈 번호를 붙이지 않습니다. conventional prefix 와 한국어 요약만 씁니다 —
+번호를 다는 자리는 `$HOME/.heymoa/moa/rules/issue-workflow.md` 가 정합니다.
+
+**메인 트리를 브랜치로 끌고 다니지 않습니다.** `switch -c` 로 메인 트리를 옮기면 base 를
+보고 있던 다른 작업이 같이 딸려 갑니다. 구현도 이 워크트리에서 이어 하고, 마감할 때
+`finalizing-an-issue` 가 같은 워크트리를 지웁니다.
+
+**push 까지 해야 끝입니다.** 로컬 커밋만 남기면 다음 세션이나 다른 사람이 plan 을 찾지
+못합니다. push 에 실패하면 원인을 알리고 멈춥니다 — 올라간 것처럼 보고하지 않습니다.
+
+구현 코드는 이 커밋에 넣지 않습니다. 이 브랜치의 첫 커밋은 계획 하나입니다.
+
 ## 끝나면
 
-plan 경로를 알리고, 이슈에 **댓글은 달지 않습니다** — plan 은 착수 산출물이고,
-댓글 다섯 순간의 ①은 브랜치를 팔 때입니다.
+**① 착수** 댓글 하나를 답니다. 형식은
+`$HOME/.heymoa/moa/skills/picking-up-an-issue/references/tracking.md` 가 정합니다. 상태와
+assignee 는 브랜치를 만들 때 이미 옮겼습니다.
 
-다음은 구현이고 **이 하네스의 범위 밖**입니다. plan의 마지막 관문과 사용자가 확인한 구현
-범위를 요약하고 구현 레포의 하네스로 `APP-123`을 착수하라고 안내합니다.
+다음은 구현이고 **이 하네스의 범위 밖**입니다. plan 경로와 브랜치 이름, 마지막 관문,
+사용자가 확인한 구현 범위를 요약하고 구현 레포의 하네스로 `APP-123`을 착수하라고 안내합니다.
+
+구현이 끝나면 `/moa:finalize APP-123` 이 PR 병합부터 docs 동기화까지 처리한다고 알립니다.

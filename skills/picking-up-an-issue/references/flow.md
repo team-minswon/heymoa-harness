@@ -93,7 +93,8 @@ $HOME/.heymoa/moa/scripts/docs-read.sh --prd PRO-15
 | 자식이 있거나 한 이슈가 두 레포에 걸침 | `/moa:split APP-nnn` |
 | spec 이 없음 | `/moa:decide spec APP-nnn` |
 | spec 은 있고 plan 이 없음 | `/moa:plan APP-nnn` |
-| 셋 다 있음 | 구현입니다. **이 하네스의 범위 밖**이라 상태만 보고하고 멈춥니다 |
+| 셋 다 있음, 구현 전 | 구현입니다. **이 하네스의 범위 밖**이라 상태만 보고하고 멈춥니다 |
+| 구현이 끝나고 검증을 통과함 | `/moa:finalize APP-nnn` |
 | 상태가 `Backlog` | 블로커를 짚어주고 멈춥니다. 착수는 `Todo` 부터입니다 |
 
 **제안만 하고 멈춥니다.** 다음 스킬을 이어서 부르지 않습니다 — 단계마다 사람의 판단이
@@ -101,7 +102,8 @@ $HOME/.heymoa/moa/scripts/docs-read.sh --prd PRO-15
 
 판정한 다음 명령을 안내합니다. 분할이 필요하면 `/moa:split APP-123`, spec이 없으면
 `/moa:decide spec APP-123`, spec은 있고 plan이 없으면 `/moa:plan APP-123`입니다.
-구현 단계면 구현 레포 하네스로 넘어가야 한다고 알립니다.
+구현 단계면 구현 레포 하네스로 넘어가야 한다고 알리고, 구현이 끝난 이슈면
+`/moa:finalize APP-123`을 안내합니다.
 
 ## 하지 않는 것
 

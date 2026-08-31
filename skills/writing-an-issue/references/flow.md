@@ -4,6 +4,7 @@
 2. `rules.md`를 읽고 제목, 필드, 정본 규칙을 확인합니다.
 3. 제목·본문뿐 아니라 댓글까지 검색해 중복을 확인합니다.
 4. `issue.md` 양식으로 이슈를 만들거나 기존 이슈를 고칩니다.
-5. 저장한 이슈를 다시 읽어 team, project, label, assignee, state와 관계를 검증합니다.
+5. 저장한 이슈를 다시 읽어 team, project, label 둘, assignee, priority, state와 관계를
+   검증합니다.
 
 호출자가 확정하지 않은 범위나 관계는 추가하지 않습니다.

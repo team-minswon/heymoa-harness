@@ -16,18 +16,14 @@ docs 레포는 `scripts/docs-read.sh`로만 읽습니다. Read 도구로 `../doc
    `exit 3`은 현재 레포가 레지스트리에 없다는 뜻이고, `exit 4`는 docs 레포를 찾지
    못했다는 뜻입니다. 두 경우 모두 경로를 추측하지 말고 멈춥니다.
 
-2. 목적에 맞는 명령 하나로 읽습니다.
+2. 목적에 맞는 명령 하나로 읽습니다. 명령 목록은 스크립트가 정본입니다.
 
    ```bash
-   $HOME/.heymoa/moa/scripts/docs-read.sh --sha [경로]
-   $HOME/.heymoa/moa/scripts/docs-read.sh --ls [경로/]
-   $HOME/.heymoa/moa/scripts/docs-read.sh --cat <파일>
-   $HOME/.heymoa/moa/scripts/docs-read.sh --project PRO-15
-   $HOME/.heymoa/moa/scripts/docs-read.sh --prd PRO-15
-   $HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123
-   $HOME/.heymoa/moa/scripts/docs-read.sh --spec-path APP-123
-   $HOME/.heymoa/moa/scripts/docs-read.sh --ref docs/pro-31/<slug> --prd PRO-31
+   $HOME/.heymoa/moa/scripts/docs-read.sh --help
    ```
+
+   목록을 이 파일에 복사하지 않습니다. 복사본은 스크립트가 인자를 바꿀 때 낡고, 낡은 줄을
+   그대로 실행하면 `모르는 인자`로 끝납니다.
 
 3. stderr에 출력된 `docs <ref> @ <SHA>`를 확인합니다. spec과 plan처럼 나중에 원문과
    대조해야 하는 문서에는 ref와 SHA를 앞부분에 기록합니다.
@@ -69,10 +65,10 @@ git -c core.quotepath=false ls-tree -r --name-only origin/main | grep -c '^proje
 ## ref 선택
 
 읽을 ref는 `registry/repos.json`의 `docs.refs`가 정합니다. 요청 경로와 일치하는 항목이
-여럿이면 접두사가 가장 긴 항목을 사용합니다. 현재 설정은 `architecture/`에
-`origin/refactor/tech`, 나머지 경로에 `origin/main`을 지정합니다.
+여럿이면 접두사가 가장 긴 항목을 사용합니다.
 
-ref 값을 skill이나 rule에 복사하지 않습니다. 값은 레지스트리에서만 관리합니다.
+ref 값을 skill이나 rule에 복사하지 않습니다. 값은 레지스트리에서만 관리합니다. 지금 어느
+경로가 어느 ref를 쓰는지는 `docs-read.sh --sha <경로>`가 stderr로 알려줍니다.
 
 ## 읽은 버전을 기록합니다
 

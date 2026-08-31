@@ -1,5 +1,5 @@
 ---
-description: 설계 결정을 확인하고 docs 레포에 spec PR을 엽니다
+description: 설계 결정을 확인하고 docs 레포의 spec 브랜치에 올립니다
 argument-hint: "[APP-번호]"
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git:*), Bash(gh:*), mcp__plugin_linear_linear__*
 ---

@@ -16,8 +16,8 @@ description: Use internally whenever a HeyMoa Linear issue or sub-issue must be 
 - **규칙**: 이슈를 만들거나 고치기 직전에만 `references/rules.md`를 읽습니다.
 - **흐름**: 실제 저장 작업을 시작할 때만 `references/flow.md`를 읽습니다.
 - **동기화**: 만들기 전에 제목·본문·댓글로 중복을 확인합니다. 같은 이슈가 있으면 새로
-  만들지 않고 기존 이슈를 고칩니다. 저장 뒤 다시 읽어 team·project·label·assignee·
-  state와 관계가 요청한 값인지 확인합니다.
+  만들지 않고 기존 이슈를 고칩니다. 저장 뒤 다시 읽어 team·project·label 둘·assignee·
+  priority·state와 관계가 요청한 값인지 확인합니다.
 
 ## 로딩 지침
 

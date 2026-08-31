@@ -24,6 +24,7 @@ Git remote URL을 먼저 확인합니다. worktree 디렉터리 이름은 브랜
 
 | 필드 | 무엇을 정하나 |
 |---|---|
+| `github` | `gh` 명령에 넘길 `<org>/<repo>` |
 | `integrationBranch` | 부모가 없는 이슈 브랜치의 기준 브랜치 |
 | `linearLabel` | 이슈 조회와 생성에 사용할 라벨. `null`이면 라벨을 지정하지 않음 |
 | `projectBranches` | APP 브랜치와 integration branch 사이에 PRO 브랜치를 두는지 여부 |
@@ -36,21 +37,46 @@ Git remote URL을 먼저 확인합니다. worktree 디렉터리 이름은 브랜
 
 ## 공통 설정
 
-모든 레포가 공유하는 규칙은 최상위 `convention`에서 관리합니다.
+모든 레포가 공유하는 이름 형식과 병합 전략은 최상위 `convention`이 정합니다. 브랜치 패턴,
+merge 방식, PR 제목·본문 형식은 값을 여기 옮기지 않고 `repo-context.sh`로 받습니다.
 
-- 프로젝트 브랜치 `pro-{n}/{project}` — `project`는 docs의 `PRO-N-<이름>` 폴더 접미사를 그대로 사용
-- APP 브랜치 `{type}/app-{n}/{slug}` — APP slug는 영어만 사용
-- APP 브랜치는 최신 base로 rebase하고 검증한 뒤, 부모 APP 또는 PRO 브랜치에 APP 하나당
-  commit 하나가 남도록 `squash` merge
-- PRO 브랜치는 최신 `integrationBranch`로 rebase하고 전체 검증한 뒤 `rebase` merge. 로컬
-  병합은 integration branch에서 `--ff-only`로 마칩니다. PRO 전체를 squash하지 않아 APP별
-  commit 기록을 유지합니다.
-- 로컬 worktree 병합은 target worktree에서
-  `$HOME/.heymoa/moa/scripts/merge-worktree.sh <source-worktree>`로 실행합니다. Git hook은
-  fast-forward를 빠짐없이 막지 못하므로 병합 관문으로 사용하지 않습니다.
-- PR 제목 `[APP-{n}] {title}` — 제목은 명사형으로 작성
-- PR 본문 `Closes APP-{n}`
-- 커밋 제목의 이슈 키 — 선택 사항
+레지스트리가 형식으로 표현하지 못하는 것만 아래에 둡니다.
+
+- `projectBranch`의 `{project}`는 docs의 `PRO-N-<이름>` 폴더 접미사를 그대로 씁니다.
+  번역하거나 새 slug를 만들지 않습니다.
+- APP 브랜치의 `{slug}`는 영어만 씁니다. 문서 본문은 한글입니다.
+- 병합 방식과 순서는 [`merging.md`](merging.md)가 정합니다. `issueMerge`·`projectMerge`·
+  `usesPullRequests`는 그 원칙을 레포별로 담는 필드입니다.
+- PR 제목의 `{title}`은 Linear 이슈 제목을 그대로 씁니다. 문체는
+  [`writing-a-pr.md`](writing-a-pr.md)가 정합니다.
+- 커밋 제목의 이슈 키는 선택 사항입니다. 번호를 다는 자리는
+  [`issue-workflow.md`](issue-workflow.md)가 정합니다.
+
+## 무엇은 레지스트리, 어디는 기기별
+
+레지스트리에 **경로를 넣지 않습니다.** 레포가 무엇인지(github·브랜치·검증·라벨)는 팀이
+공유하지만, 로컬 어디에 클론돼 있는지는 사람마다 다릅니다. 한 파일에 섞으면 팀 공통 파일이
+기기별 값을 갖게 되고, 남의 경로가 내 설정을 덮습니다.
+
+| | 무엇 | 어디에 | 누가 바꾸나 |
+|---|---|---|---|
+| **무엇** | `github`·`integrationBranch`·`verify`·`linearLabel`·`convention` | `registry/repos.json` | 팀. PR로 검토 |
+| **어디** | 로컬 경로 | `~/.heymoa/config`와 환경 변수 | 개인. `moa-setup` |
+
+다른 레포의 위치가 필요하면 직접 찾지 말고 스크립트에 묻습니다.
+
+```bash
+$HOME/.heymoa/moa/scripts/repo-context.sh --root heymoa-web
+```
+
+해석 순서는 `MOA_REPO_ROOT_<대문자_이름>` → `MOA_WORKSPACE_ROOT/<이름>` → 현재 레포의 형제
+디렉터리입니다. 찾은 경로는 origin remote로 확인한 뒤에만 돌려줍니다.
+
+`exit 3`은 레지스트리에 없는 레포, `exit 4`는 로컬에 없는 레포입니다. **둘 다 경로를
+추측하지 않습니다.** 엉뚱한 레포에 쓰는 것이 최악입니다.
+
+명시한 `MOA_REPO_ROOT_*`나 `MOA_DOCS_ROOT`가 그 레포가 아니면 자동 탐색으로 넘어가지 않고
+멈춥니다. 넘어가면 오버라이드를 무시하고 진짜 저장소에 쓰게 됩니다.
 
 ## 새 레포 추가
 

@@ -78,7 +78,7 @@ Source: PRO-31-I01 · docs projects/PRO-31-<이름>/docs/issues/PRO-31-I01-<slug
 `blocks`/`blockedBy`를 저장합니다. 프로젝트와 모든 이슈를 다시 읽어 다음을 확인합니다.
 
 - 프로젝트에 문제·사용자 결과·범위·주요 결정·완료 기준·APP 구현 순서가 있음
-- 이슈에 제품 결과·필요성·구현 범위·제외 범위·완료 기준·선행 관계·Source가 있음
+- 이슈에 배경·구현 범위·제외 범위·완료 기준·선행 관계·Source가 있음
 - 관계의 APP 번호와 `blocks`/`blockedBy`가 일치하고 사이클이 없음
 - 프로젝트·라벨·상태·담당·Source 표식이 맞음
 
@@ -96,7 +96,8 @@ $HOME/.heymoa/moa/scripts/docs-commit.sh --finish \
   --title "PRO-31 Linear 이슈 번호 연결"
 ```
 
-이 PR도 자동 병합하지 않습니다.
+PR 본문 양식은 `$HOME/.heymoa/moa/rules/writing-a-pr.md`가 정합니다. 이 PR도 자동 병합하지
+않습니다.
 
 ## 7. 다음 이슈를 안내합니다
 

@@ -349,8 +349,9 @@ Codex:
 | `/moa:issue APP-N` | 기존 이슈 시작·재개 | 이슈, blocker, PRD, spec, plan 브리핑 |
 | `/moa:split APP-N` | 이슈가 한 PR보다 크거나 여러 레포에 걸릴 때 | 하위 이슈와 선행 관계 생성 |
 | `/moa:decide spec APP-N` | 구현 설계가 열려 있을 때 | 설계 선택지, 결정, 위험 확인 |
-| `/moa:spec APP-N` | 설계 결정 확인 뒤 | docs 레포의 이슈별 `spec.md` PR |
-| `/moa:plan APP-N` | spec PR의 main 병합 뒤 | 개발 레포의 구현 `plan.md` |
+| `/moa:spec APP-N` | 설계 결정 확인 뒤 | docs 레포 spec 브랜치에 `spec.md` push (PR 없음) |
+| `/moa:plan APP-N` | spec 브랜치가 올라간 뒤 | 개발 레포의 구현 `plan.md`를 APP 브랜치에 push |
+| `/moa:finalize APP-N` | 구현과 검증이 끝난 뒤 | docs 반영, 계약 미러, 병합, Linear 종료, 로컬 정리 |
 | `/moa:merge <source-worktree>` | APP 또는 PRO 작업을 합칠 때 | rebase, 검증, 규칙에 맞는 로컬 병합 |
 | `/moa:metrics` | workflow 비용 확인 | 상태별 시간과 토큰 사용량 |
 
@@ -374,8 +375,9 @@ Codex는 `commands/`의 Claude 전용 슬래시 명령을 직접 실행하지 �
 | `/moa:issue APP-321` | `APP-321을 불러와 현재 단계와 다음 작업을 알려줘` | `picking-up-an-issue` |
 | `/moa:split APP-321` | `APP-321을 한 PR 단위의 하위 이슈로 나눠줘` | `decomposing-issues` |
 | `/moa:decide spec APP-321` | `APP-321 spec 전 설계 결정을 확인해줘` | `clarifying-decisions` |
-| `/moa:spec APP-321` | `APP-321의 spec을 작성하고 docs PR을 열어줘` | `writing-a-spec` |
+| `/moa:spec APP-321` | `APP-321의 spec을 써서 docs 브랜치에 올려줘` | `writing-a-spec` |
 | `/moa:plan APP-321` | `APP-321 spec을 검토하고 구현 plan을 작성해줘` | `writing-a-plan` |
+| `/moa:finalize APP-321` | `APP-321 구현을 마감하고 docs에 반영해줘` | `finalizing-an-issue` |
 | `/moa:metrics` | `저장된 workflow 상태별 시간과 토큰을 보여줘` | 상태 스크립트 직접 실행 |
 
 ## 스킬 전체 목록
@@ -394,8 +396,9 @@ skill은 반복 가능한 작업 절차입니다. 각 `SKILL.md`의 `description
 | `opening-a-project` | 위 docs PR이 `origin/main`에 병합됐을 때 | 미리보기와 승인 뒤 Linear 프로젝트·APP 이슈 생성, 관계 검증, issue-map PR | main 미병합, 중복 프로젝트, 사용자 발행 승인 없음 |
 | `picking-up-an-issue` | `APP-N` 작업을 시작·재개하거나 다음 단계를 판정할 때 | Linear 관계·댓글, PRD, spec, plan, blocker를 읽은 브리핑. 읽기 전용 | 이슈를 식별할 수 없거나 blocker가 남음 |
 | `decomposing-issues` | 한 이슈가 여러 레포·PR·독립 변경을 섞을 때 | 승인된 범위를 하위 Linear 이슈로 만들고 차단 관계 검증 | 중복 이슈, 분할 필요 없음, 분할 승인 없음 |
-| `writing-a-spec` | 이슈 요구는 정해졌지만 구현 설계가 열려 있을 때 | 전용 docs worktree의 `spec/APP-N/spec.md`, 필요시 보조 스키마, docs PR과 결정 요약 | 설계 결정 미확정, 근거 문서 누락, 쓰기 범위 밖 변경 |
-| `writing-a-plan` | 병합된 spec을 현재 개발 레포에서 구현 순서로 바꿀 때 | 레지스트리가 정한 `docs/issues/APP-N-<slug>/plan.md` | spec 없음, spec과 코드 불일치, 열린 설계 결정 존재 |
+| `writing-a-spec` | 이슈 요구는 정해졌지만 구현 설계가 열려 있을 때 | 전용 docs worktree의 `spec/APP-N/spec.md`, 필요시 보조 스키마. PR 없이 브랜치 push와 결정 요약 | 설계 결정 미확정, 근거 문서 누락, 쓰기 범위 밖 변경 |
+| `writing-a-plan` | spec 브랜치를 현재 개발 레포에서 구현 순서로 바꿀 때 | 레지스트리가 정한 `docs/issues/APP-N-<slug>/plan.md`를 APP 브랜치에 push | spec 없음, spec과 코드 불일치, 열린 설계 결정 존재 |
+| `finalizing-an-issue` | 구현과 검증이 끝난 이슈를 닫을 때 | 구현에서 확정된 내용을 spec·계약에 반영하고 병합, Linear 종료, worktree 정리 | 미커밋 변경, 검증 실패, spec 브랜치 없음, 마지막 관문 미통과 |
 | `writing-an-issue` | 프로젝트 발행이나 이슈 분할이 Linear 이슈를 만들거나 고칠 때 내부 호출 | 제목·본문·필드·관계·중복 확인을 공통 규칙으로 적용 | 독립 진입점이 아님. 중복이면 기존 이슈를 보완 |
 | `transitioning-workflow-state` | 단계형 작업을 실제 시작하거나 다음 단계로 바꾸기 직전 | `state`와 `scope`를 로컬 spool에 기록하고 전환 | 단순 질의·읽기 작업에는 사용하지 않음 |
 
@@ -406,7 +409,7 @@ Claude Code에서는 대응하는 `/moa:*` 명령을 쓰는 것이 가장 간단
 
 ```text
 moa:picking-up-an-issue를 사용해서 APP-321을 읽기 전용으로 브리핑해줘.
-moa:writing-a-plan을 사용해서 APP-321의 병합된 spec과 현재 코드를 대조해줘.
+moa:writing-a-plan을 사용해서 APP-321의 spec 브랜치와 현재 코드를 대조해줘.
 ```
 
 스킬 하나를 지정했다고 다음 스킬까지 자동 승인되는 것은 아닙니다. 예를 들어
@@ -421,7 +424,10 @@ moa:writing-a-plan을 사용해서 APP-321의 병합된 spec과 현재 코드를
 |---|---|---|
 | [`rules/reading-docs.md`](rules/reading-docs.md) | docs를 읽는 모든 skill | 공유 checkout을 직접 읽지 않고 `docs-read.sh`로 fetch한 원격 ref를 읽음. ref와 SHA를 기록하고 `exit 5`를 문서 없음으로 처리 |
 | [`rules/repo-registry.md`](rules/repo-registry.md) | 레포·브랜치·검증·Linear 설정이 필요한 모든 작업 | [`registry/repos.json`](registry/repos.json)을 유일한 정본으로 사용. 미등록 레포에 기본값을 추측하지 않음 |
-| [`rules/writing-style.md`](rules/writing-style.md) | PRD, 프로젝트 문서, 이슈, spec, plan | 대상·행동·경로·정본·검증 기준을 구체적으로 씀. 참고 자료의 구조를 복사하거나 링크로 설명을 대신하지 않음 |
+| [`rules/writing-style.md`](rules/writing-style.md) | PRD, 프로젝트 문서, 이슈, spec, plan | 대상·행동·경로·정본·검증 기준을 구체적으로 씀. 정본이 따로 있는 값을 옮겨 적거나 참고 자료의 구조를 복사하지 않음 |
+| [`rules/issue-workflow.md`](rules/issue-workflow.md) | `APP-N` 하나를 착수·구현·마감하는 모든 단계 | 번호 없이 구현하지 않음. spec과 plan을 착수 전에 브랜치로 push(PR 없음). 마감에서 구현 결과를 docs로 되돌려 반영 |
+| [`rules/writing-a-pr.md`](rules/writing-a-pr.md) | PR을 여는 모든 단계 | 제목은 Linear 이슈 제목 그대로, 본문은 배경·변경·검증·영향 명사 라벨. 레포 템플릿이 있으면 그쪽이 우선 |
+| [`rules/merging.md`](rules/merging.md) | 브랜치를 합치는 모든 단계 | 받는 브랜치가 APP·PRO면 squash, integration이면 rebase. rebase → 검증 → 병합 순서를 지키고 계약 미러를 구현보다 먼저 올림 |
 
 ### skill별 핵심 룰
 
@@ -554,7 +560,7 @@ docs 기준 SHA, 현재 단계의 다음 작업이 포함됩니다. `/moa:issue`
 사용합니다. 하네스가 근거와 현재 코드를 조사한 뒤 선택지와 장단점을 제시하며, 사용자 확인을
 받은 결정만 spec 단계로 넘깁니다.
 
-### 4. spec을 작성하고 리뷰받습니다
+### 4. spec을 작성해 브랜치에 올립니다
 
 ```text
 /moa:spec APP-321
@@ -562,24 +568,46 @@ docs 기준 SHA, 현재 단계의 다음 작업이 포함됩니다. `/moa:issue`
 
 spec은 `projects/PRO-18-모임-초대-링크/spec/APP-321/spec.md`와 같은 위치에 작성됩니다.
 하네스는 공유 docs checkout을 바꾸지 않고 `docs/app-321/<slug>` 브랜치용 worktree를
-준비합니다. 작성 후 PR을 열고, spec이 `main`에 병합될 때까지 plan 단계로 넘어가지 않습니다.
+준비합니다. 작성 후 그 브랜치를 push하고 **PR은 열지 않습니다** — spec은 구현의 입력이고
+리뷰 관문은 구현 PR 하나입니다. spec 브랜치가 docs `main`에 들어가는 것은 마감 단계입니다.
 
 ### 5. 개발 레포에 구현 계획을 작성합니다
 
-spec PR이 docs `main`에 병합된 뒤 실제 구현 대상 레포에서 실행합니다.
+spec 브랜치가 올라간 뒤 실제 구현 대상 레포에서 실행합니다.
 
 ```text
 /moa:plan APP-321
 ```
 
-하네스는 병합된 spec, 관련 계약, 현재 코드를 검토하고
+하네스는 spec 브랜치, 관련 계약, 현재 코드를 검토하고
 `docs/issues/APP-321-<slug>/plan.md`에 계획을 씁니다. 계획에는 구현 순서, 변경 파일, 검증
-명령과 완료 기준이 포함됩니다. spec이 없거나 아직 병합되지 않았다면 plan을 작성하지 않습니다.
+명령과 완료 기준이 포함됩니다. 그다음 APP 브랜치를 만들어 계획을 commit하고 push합니다 —
+구현이 시작되기 전에 spec과 plan이 모두 원격에 있어야 합니다. spec을 찾지 못하면 plan을
+작성하지 않습니다.
 
 ### 6. 개발 레포의 규칙으로 구현합니다
 
 plan이 준비되면 해당 개발 레포의 `AGENTS.md`를 따라 구현과 리뷰를 진행합니다. 레포마다 검증
 명령, 브랜치 계층, PR 사용 여부가 다르므로 레지스트리 값을 임의로 바꾸지 않습니다.
+
+구현하면서 spec과 달라진 것은 그때마다 docs를 고치지 말고 이슈 댓글 ③으로 남깁니다. 아직
+확정되지 않은 판단을 정본에 쓰면 다른 이슈가 그것을 근거로 설계합니다.
+
+### 7. 이슈를 마감합니다
+
+```text
+/moa:finalize APP-321
+```
+
+구현과 검증이 끝난 뒤 실행합니다. 하네스는 `MOA_VERIFY` 전문을 다시 돌리고, 구현에서
+확정된 내용을 spec과 계약 미러에 반영한 뒤, **docs 병합 → 구현 병합** 순서로 합칩니다.
+docs가 먼저인 이유는 구현 PR의 `Closes APP-N`이 병합 즉시 이슈를 닫기 때문입니다 — 그보다
+spec이 늦으면 정본에 없는 채로 이슈가 `Done`이 됩니다. 그다음 Linear 이슈를 `Done`으로 옮기고 완료 댓글을 남긴 뒤 worktree를 제거하고
+base 브랜치를 동기화합니다.
+
+**여기서 docs 방향이 바뀝니다.** 착수 전에는 docs가 구현의 입력이지만, 마감에서는 구현이
+확정한 내용이 docs로 반영됩니다. 어긋난 spec은 없는 spec보다 나쁩니다 — 없으면 다음 사람이
+읽고 판단하지만, 어긋나 있으면 믿고 틀립니다.
 
 ## 문서 저장과 안전 경계
 
@@ -765,9 +793,9 @@ $HOME/.heymoa/bin/moa-setup --check
 | launcher / script | 주요 사용법 | 역할 |
 |---|---|---|
 | `moa-setup` / `scripts/install.sh` | 대화형 실행, `--show`, `--check`, `--reinstall` | 최초 설치, 설정만 갱신, 명시적 플러그인 재설치를 구분해 실행 |
-| `moa-repo-context` / `scripts/repo-context.sh` | `moa-repo-context [MOA_VERIFY]` | remote로 현재 레포를 판정하고 레지스트리 설정 전체 또는 한 필드를 출력 |
+| `moa-repo-context` / `scripts/repo-context.sh` | `moa-repo-context [MOA_VERIFY]`, `--root <레포>` | remote로 현재 레포를 판정하고 레지스트리 설정 전체 또는 한 필드를 출력. `--root`는 다른 레포의 로컬 경로를 해석 |
 | `moa-docs-read` / `scripts/docs-read.sh` | `--sha`, `--ls`, `--cat`, `--project`, `--prd`, `--spec`, `--spec-path`, `--ref` | docs를 fetch한 원격 ref에서 읽고 provenance를 stderr에 출력 |
-| `moa-docs-commit` / `scripts/docs-commit.sh` | `--prepare`, `--checkpoint`, `--finish`, `--abort`와 `--branch` | 격리 docs worktree 준비, 허용 경로 검사, checkpoint, push와 PR 생성 |
+| `moa-docs-commit` / `scripts/docs-commit.sh` | `--prepare`, `--checkpoint`, `--finish`, `--abort`와 `--branch` | 격리 docs worktree 준비, 허용 경로 검사, `--checkpoint`는 commit과 push, `--finish`는 거기에 PR까지 |
 | `moa-merge-worktree` / `scripts/merge-worktree.sh` | `<source-worktree>` | target에서 source를 rebase·검증하고 APP→PRO 또는 PRO→integration 규칙대로 병합 |
 | `moa-transition` / `scripts/transition.sh` | `start`, `status`, `metrics`, `flush` | workflow 상태와 spool 관리 |
 | `scripts/telemetry.sh` | 직접 실행하지 않음 | `transition.sh`가 source하는 JSONL 적재·enrichment·Supabase 전송 모듈 |
@@ -781,7 +809,7 @@ $HOME/.heymoa/bin/moa-setup --check
 | `1` | `selfcheck.sh`에서 하나 이상 실패 | 출력된 ❌ 항목을 수정하고 전체 재실행 |
 | `2` | 인자·필수 도구·상태 이름 문제 | usage와 `jq`, `openssl` 설치 확인 |
 | `3` | 현재 레포가 레지스트리에 없음 | `registry/repos.json`에 사실을 확인해 등록 |
-| `4` | docs 레포를 찾지 못함 | 형제 경로 또는 `MOA_DOCS_ROOT`, docs origin 확인 |
+| `4` | docs 또는 대상 레포를 찾지 못함 | 형제 경로 또는 `MOA_DOCS_ROOT`·`MOA_REPO_ROOT_<이름>`, origin 확인 |
 | `5` | 요청 문서·ref·저장 계측 없음 | 이전 단계가 병합·저장됐는지 확인. 빈 값으로 계속하지 않음 |
 | `6` | docs 쓰기 경계 위반 | `projects/` 밖 변경을 별도 정본 PR로 분리 |
 | `7` | docs worktree·Git·PR 처리 실패 | 남긴 worktree에서 변경과 충돌을 확인한 뒤 재개 |
@@ -790,7 +818,9 @@ $HOME/.heymoa/bin/moa-setup --check
 
 | 변수 | 기본값·용도 |
 |---|---|
-| `MOA_DOCS_ROOT` | 자동 탐색 대신 사용할 docs 레포 절대경로 |
+| `MOA_DOCS_ROOT` | 자동 탐색 대신 사용할 docs 레포 절대경로. 그 레포가 아니면 `exit 4` |
+| `MOA_WORKSPACE_ROOT` | HeyMoa 레포들의 상위 경로. 다른 레포 위치를 찾을 때 두 번째 후보 |
+| `MOA_REPO_ROOT_<이름>` | 한 레포의 절대경로를 직접 지정 (`MOA_REPO_ROOT_HEYMOA_WEB`). 가장 우선 |
 | `MOA_WORKFLOW_DIR` | workflow store 자체를 바꿈. 테스트 격리에 유용 |
 | `MOA_METRICS_DIR` | 기본 `$HOME/.heymoa`; workflow와 launcher의 상위 경로 |
 | `MOA_WORKFLOW_KEY` | 세션 환경 변수보다 우선하는 run key. 테스트나 명시적 다중 실행에 사용 |
@@ -841,8 +871,10 @@ $HOME/.heymoa/bin/moa-setup --check
 
 ### spec 또는 PRD가 없다고 나옵니다
 
-해당 문서가 원격 정본 ref에 병합됐는지 확인합니다. spec PR이 열려 있기만 하고 `main`에
-병합되지 않았다면 `/moa:plan`은 정상적으로 중단합니다.
+spec은 마감 전까지 `main`이 아니라 `docs/app-N/<slug>` 브랜치에 있습니다. `--ref`로 그
+브랜치를 지정해 읽습니다. 브랜치 이름은 이슈의 ② 설계 확정 댓글에 있습니다. 그 브랜치가
+원격에 없으면 push를 빠뜨린 것이므로 `/moa:spec`을 다시 실행합니다. PRD는 병합된 정본 ref에
+있는지 확인합니다.
 
 ### docs worktree가 이미 남아 있습니다
 
