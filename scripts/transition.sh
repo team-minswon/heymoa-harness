@@ -215,6 +215,10 @@ hook-start)
   cwd="$(printf '%s' "$payload" | jq -r '.cwd // env.PWD // "-"' 2>/dev/null)"
   transcript="$(portable_path "$transcript")"
   cwd="$(portable_path "$cwd")"
+  resolved_key="$(hook_key "$session_id")"
+  set_dir "$resolved_key"
+  mkdir -p "$index_dir" 2>/dev/null \
+    && printf '%s\n' "$resolved_key" >"$(index_file)" 2>/dev/null
   register_launcher
   migrate_measurements_once
   close_active session-ended
@@ -230,7 +234,7 @@ hook-start)
   started_at="$(now)"
   session_row="$(jq -nc \
     --arg session_id "$session_id" --arg runtime "$runtime" \
-    --arg started_at "$started_at" --arg workflow_key "$(sanitize_key "$(hook_key)")" \
+    --arg started_at "$started_at" --arg workflow_key "$(sanitize_key "$resolved_key")" \
     --arg actor "$(actor_of)" \
     --arg repo "$(repo_ctx MOA_REPO)" --arg branch "$(repo_ctx MOA_BRANCH)" \
     --arg harness_rev "$(git -C "$here" rev-parse --short HEAD 2>/dev/null || printf '-')" \
@@ -240,9 +244,10 @@ hook-start)
       harness_rev:$harness_rev,runtime_version:$runtime_version}')"
   jq -n --arg runtime "$runtime" --arg sessionId "$session_id" \
     --arg transcriptPath "$transcript" --arg cwd "$cwd" --arg at "$started_at" \
+    --argjson epoch "$(date +%s)" \
     --argjson telemetry "$session_row" \
     '{version:1,runtime:$runtime,sessionId:$sessionId,transcriptPath:$transcriptPath,
-      cwd:$cwd,startedAt:$at,telemetry:$telemetry}' \
+      cwd:$cwd,startedAt:$at,startedAtEpoch:$epoch,telemetry:$telemetry}' \
     | atomic_json "$session"
   spool_append session "$session_row"
   context='공용 skill·rule의 경로는 설치된 플러그인 안에서 해석합니다. 단계형 작업을 시작하거나 다음 단계로 넘어가기 전에 transitioning-workflow-state 스킬로 state와 scope를 전환합니다. 단순 질의·읽기는 계측하지 않습니다. 개발 레포가 상태 목록을 정의했다면 해당 AGENTS.md를 따릅니다. 상태 실행기: $HOME/.heymoa/bin/moa-transition'
@@ -253,6 +258,7 @@ hook-start)
 
 hook-end)
   payload="$(cat)" || exit 0
+  set_dir "$(hook_key "$(printf '%s' "$payload" | jq -r '.session_id // "-"' 2>/dev/null)")"
   if [ -r "$session" ]; then
     transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // ""' 2>/dev/null)"
     transcript="$(portable_path "$transcript")"
@@ -273,6 +279,7 @@ hook-end)
 
 hook-subagent-start)
   payload="$(cat)" || exit 0
+  set_dir "$(hook_key "$(printf '%s' "$payload" | jq -r '.session_id // "-"' 2>/dev/null)")"
   agent_id="$(printf '%s' "$payload" | jq -r '.agent_id // "-"' 2>/dev/null)"
   [ "$agent_id" != "-" ] || exit 0
   mkdir -p "$dir/subagents" 2>/dev/null || exit 0
@@ -288,6 +295,7 @@ hook-subagent-start)
 hook-subagent-stop)
   runtime="${1:-unknown}"
   payload="$(cat)" || exit 0
+  set_dir "$(hook_key "$(printf '%s' "$payload" | jq -r '.session_id // "-"' 2>/dev/null)")"
   agent_id="$(printf '%s' "$payload" | jq -r '.agent_id // "-"' 2>/dev/null)"
   open_file="$dir/subagents/$agent_id.json"
   [ -r "$open_file" ] || exit 0

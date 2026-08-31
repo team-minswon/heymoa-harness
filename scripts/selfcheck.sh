@@ -681,6 +681,38 @@ MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
   "$S/transition.sh" metrics | grep -q implementation \
   && ok "저장된 상태 계측 조회" || bad "상태 계측 조회가 실패했습니다"
 
+head_ "세션 디렉터리는 payload 의 session_id 를 따른다"
+# Codex 는 CODEX_SESSION_ID 를 주지 않습니다. 환경변수만 보면 한 머신의 모든 Codex
+# 세션이 cwd 해시 디렉터리 하나를 공유하며 서로의 session.json 을 덮어썼습니다.
+pt="$mt/payload"; mkdir -p "$pt/workflow"
+hook_bare() {
+  jq -nc --arg id "$1" --arg path "$2" --arg cwd "$3" \
+    '{hook_event_name:"SessionStart",session_id:$id,transcript_path:$path,cwd:$cwd}' \
+  | env -u MOA_WORKFLOW_KEY -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID \
+      HOME="$test_home" MOA_WORKFLOW_DIR="$pt/workflow" MOA_LAUNCHER_DIR="$pt/bin" \
+      "$S/transition.sh" hook-start codex >/dev/null 2>&1
+}
+hook_bare 01a0aaaa-0000-7000-8000-000000000001 "-" "$claude_cwd"
+hook_bare 01a0bbbb-0000-7000-8000-000000000002 "-" "$claude_cwd"
+[ -r "$pt/workflow/01a0aaaa-0000-7000-8000-000000000001/session.json" ] \
+  && [ -r "$pt/workflow/01a0bbbb-0000-7000-8000-000000000002/session.json" ] \
+  && ok "환경변수 없이도 Codex 세션마다 디렉터리가 갈린다" \
+  || bad "Codex 세션이 디렉터리를 공유합니다"
+if ls -d "$pt/workflow"/cwd-* >/dev/null 2>&1; then
+  bad "payload 가 있는데 cwd 해시 디렉터리를 만들었습니다"
+else
+  ok "payload 가 있으면 cwd 해시 디렉터리를 만들지 않음"
+fi
+# hook 은 selfcheck 와 같은 PWD 에서 돌므로 여기서 같은 방식으로 키를 만듭니다.
+idx_key="cwd-$(printf '%s' "$PWD" | cksum | awk '{print $1}')"
+[ "$(cat "$pt/workflow/index/$idx_key" 2>/dev/null)" \
+  = 01a0bbbb-0000-7000-8000-000000000002 ] \
+  && ok "hook 이 cwd 별 index 에 최신 session_id 를 남긴다" \
+  || bad "cwd 별 index 가 없거나 최신이 아닙니다"
+jq -e '.startedAtEpoch | type == "number"' \
+  "$pt/workflow/01a0bbbb-0000-7000-8000-000000000002/session.json" >/dev/null 2>&1 \
+  && ok "session 에 startedAtEpoch 가 있다" || bad "session 에 startedAtEpoch 가 없습니다"
+
 # 옛 스키마 active.json 이 남아 있으면 close_active 가 "null: unbound variable" 로 죽어
 # SessionStart hook 전체가 실패했다.
 head_ "옛 스키마 상태 파일"
