@@ -9,6 +9,13 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 S="$here/scripts"
 fail=0
 
+# 이 스위트는 팀 공용 Supabase 에 닿으면 안 됩니다. 예전에 selfcheck 가 실제 계측에
+# 테스트 행(session "current", interval scope "APP-OLD")을 적재했습니다. 개별 검사가
+# per-invocation 으로 주는 MOA_SUPABASE_URL 은 아래 값을 그대로 이깁니다.
+export MOA_SUPABASE_ENDPOINT="/nonexistent/selfcheck-has-no-credentials"
+export MOA_SUPABASE_URL=""
+export MOA_SUPABASE_KEY=""
+
 ok()   { printf '  ✅ %s\n' "$1"; }
 bad()  { printf '  ❌ %s\n' "$1"; fail=1; }
 head_() { printf '\n%s\n' "$1"; }
