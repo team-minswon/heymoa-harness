@@ -908,6 +908,24 @@ jq -e '(.canonical | length) > 0 and (.alias | type == "object")' \
 jq -e '[.alias[]] - .canonical | length == 0' "$here/registry/states.json" >/dev/null 2>&1 \
   && ok "모든 alias 가 canonical 을 가리킨다" || bad "canonical 에 없는 alias 대상이 있습니다"
 
+head_ "스키마 v3"
+for col in state_canonical usage_source active_seconds session_source; do
+  grep -q "^  $col " "$here/db/schema.sql" \
+    && ok "schema.sql 에 $col 이 있다" || bad "schema.sql 에 $col 이 없습니다"
+  grep -q "add column if not exists $col" "$here/db/migrations/002-schema-v3.sql" \
+    && ok "마이그레이션에 $col 이 있다" || bad "마이그레이션에 $col 이 없습니다"
+done
+grep -q 'if not exists' "$here/db/migrations/002-schema-v3.sql" \
+  && ok "마이그레이션이 멱등하다" || bad "마이그레이션이 멱등하지 않습니다"
+jq -e 'select(.table == "interval") | .row | .schema_version == 3' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "새 구간은 schema_version 3 이다" || bad "schema_version 이 3 이 아닙니다"
+jq -e 'select(.table == "interval") | .row
+  | select(.session_id == "old") | .schema_version == 2' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "이관된 옛 행은 schema_version 2 로 남는다" \
+  || bad "이관 행의 schema_version 이 바뀌었습니다"
+
 rm -rf "$mt"
 
 printf '\n'

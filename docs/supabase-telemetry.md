@@ -35,6 +35,9 @@ subagent 행이 먼저 도착해도 적재할 수 있어야 합니다.
 현재 policy는 신뢰하는 소수 내부 팀의 활용성을 우선해 anon 역할의 읽기·쓰기를 허용합니다.
 외부 공개 프로젝트나 신뢰하지 않는 클라이언트에 같은 policy를 복사하지 않습니다.
 
+이미 이전 버전을 적용한 프로젝트는 [`db/migrations/002-schema-v3.sql`](../db/migrations/002-schema-v3.sql)을
+SQL Editor에서 실행합니다. 모든 문장이 멱등해 여러 번 실행해도 안전합니다.
+
 ## 2. API 키를 준비합니다
 
 현재 전송 스크립트는 `apikey`와 `Authorization: Bearer`에 같은 값을 보냅니다. 따라서
@@ -124,8 +127,10 @@ from session
 order by ingested_at desc
 limit 20;
 
-select state, scope, seconds, input, output, cached, enrichment, started_at
+select state, state_canonical, scope, seconds, active_seconds,
+       input, output, cached, usage_source, session_source, outcome, started_at
 from interval
+where schema_version >= 3 and outcome is distinct from 'stale'
 order by started_at desc
 limit 50;
 
@@ -138,6 +143,25 @@ select i.state, i.scope, a.agent_type, a.seconds, a.input, a.output
 from interval_subagent a
 left join interval i using (interval_id)
 order by a.started_at desc;
+```
+
+상태별 시간과 토큰을 집계할 때는 `usage_source`가 `ok` 또는 `codex-total`인 행만, 즉 실제로
+측정에 성공한 행만 더합니다. `unreadable`·`no-transcript`는 값이 비어 있어 합계를 왜곡합니다.
+
+```sql
+-- 상태별 시간과 토큰. 못 잰 구간과 방치된 구간을 제외합니다.
+select state_canonical,
+       count(*)                as intervals,
+       sum(active_seconds)     as active_seconds,
+       sum(input + output)     as tokens,
+       sum(cached)             as cached
+from interval
+where schema_version >= 3
+  and state_canonical is not null
+  and usage_source in ('ok', 'codex-total')
+  and outcome is distinct from 'stale'
+group by state_canonical
+order by tokens desc nulls last;
 ```
 
 ## 실패와 재전송

@@ -18,10 +18,12 @@ create table if not exists interval (
   schema_version   int,
   seq              int,
   state            text,
+  state_canonical  text,
   scope            text,
   started_at       timestamptz,
   ended_at         timestamptz,
   seconds          int,
+  active_seconds   int,
   outcome          text,
   model            text,
   effort           text,
@@ -32,6 +34,8 @@ create table if not exists interval (
   denials          int default 0,
   hook_errors      int default 0,
   enrichment       text,
+  usage_source     text,
+  session_source   text,
   ingested_at      timestamptz default now()
 );
 

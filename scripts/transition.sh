@@ -249,7 +249,7 @@ close_active() {
     --arg session_source "$src" \
     --arg state "$state" --arg state_canonical "$state_canonical" --arg scope "$scope" \
     --arg started_at "$started" --arg ended_at "$ended" \
-    --argjson seconds "$seconds" --argjson schema_version 2 \
+    --argjson seconds "$seconds" --argjson schema_version 3 \
     --argjson tokens "$tokens" --arg usage_source "$usage_source" \
     --argjson seq "$seq" --arg outcome "$outcome" \
     --arg model "$i_model" --arg effort "$i_effort" --arg enrichment "$i_enrich" \
