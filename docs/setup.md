@@ -126,6 +126,10 @@ MOA_ACTOR=you@team.example
 | anon 키 | `MOA_SUPABASE_KEY` · `SUPABASE_ANON_KEY` · `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
 | 식별자 | `MOA_ACTOR` |
 
+`MOA_ACTOR`는 **모든 팀원이 설정하기를 권합니다.** 비어 있으면 Git email 로 떨어지는데, 같은
+사람이 머신마다 다른 Git email 을 쓰면 계측에서 두 사람으로 집계됩니다. 팀에서 합의한 표시
+이름 하나로 통일합니다.
+
 ### 3-4. 스키마가 적용돼 있어야 합니다
 
 처음 붙이는 프로젝트면 Supabase SQL Editor에서

@@ -9,6 +9,22 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 S="$here/scripts"
 fail=0
 
+# 이 스위트는 팀 공용 Supabase 에 닿으면 안 됩니다. 예전에 selfcheck 가 실제 계측에
+# 테스트 행(session "current", interval scope "APP-OLD")을 적재했습니다. 개별 검사가
+# per-invocation 으로 주는 MOA_SUPABASE_URL 은 아래 값을 그대로 이깁니다.
+export MOA_SUPABASE_ENDPOINT="/nonexistent/selfcheck-has-no-credentials"
+export MOA_SUPABASE_URL=""
+export MOA_SUPABASE_KEY=""
+
+# 실제 $HOME/.heymoa 도 건드리면 안 됩니다. MOA_LAUNCHER_DIR 없이 hook-start 를 부르면
+# register_launcher 가 사용자의 launcher 와 moa 심볼릭 링크를 이 체크아웃으로 덮어씁니다.
+# 시작과 끝의 지문을 비교해 그 회귀를 잡습니다.
+real_home_fingerprint() {
+  { readlink "$HOME/.heymoa/moa" 2>/dev/null
+    stat -c '%i %Y' "$HOME/.heymoa/moa" "$HOME/.heymoa/bin/moa-transition" 2>/dev/null; } | cksum
+}
+real_home_before="$(real_home_fingerprint)"
+
 ok()   { printf '  ✅ %s\n' "$1"; }
 bad()  { printf '  ❌ %s\n' "$1"; fail=1; }
 head_() { printf '\n%s\n' "$1"; }
@@ -300,6 +316,14 @@ case "$key_injected" in
   *injected*) ok "MOA_WORKFLOW_KEY 가 세션 env 보다 우선한다" ;;
   *) bad "MOA_WORKFLOW_KEY 주입이 무시됩니다" ;;
 esac
+
+# Codex 는 CODEX_SESSION_ID 를 프로세스 환경에 넣지 않습니다. 셋 다 비면 예전에는
+# 모든 세션이 cwd 해시 하나를 공유해 서로의 session.json 을 덮어썼습니다.
+key_bare="$(key_of)"
+case "$key_bare" in
+  *cwd-*) ok "환경변수가 전부 없으면 cwd 키로 떨어진다" ;;
+  *) bad "환경변수가 없을 때 키가 cwd 기반이 아닙니다: $key_bare" ;;
+esac
 rm -rf "$kt"
 
 head_ "계측"
@@ -430,6 +454,87 @@ after_fail="$(wc -l <"$fail_dir/spool.jsonl")"
   && ok "전송 실패는 sent.jsonl 을 만들지 않는다" \
   || bad "실패한 행이 sent.jsonl 로 넘어갔습니다"
 
+head_ "HTTP 상태에 따라 spool 을 다르게 처리한다"
+# curl 은 HTTP 400 에도 exit 0 으로 끝납니다. 상태 코드를 안 보면 거절된 배치가
+# sent.jsonl 로 넘어가 영구 유실됩니다. 이 검사가 그 회귀를 잡습니다.
+stub_bin="$mt/stubbin"; mkdir -p "$stub_bin"
+make_curl_stub() {
+  printf '%s' "${2:-stub body}" >"$stub_bin/body.txt"
+  cat >"$stub_bin/curl" <<STUB
+#!/usr/bin/env bash
+# -o <file> 로 지정된 본문 파일에 응답을 쓰고 -w 형식 대신 코드를 그대로 냅니다.
+out=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in -o) out="\$2"; shift ;; esac
+  shift
+done
+cat >/dev/null
+[ -z "\$out" ] || cat "$stub_bin/body.txt" >"\$out"
+printf '%s' "$1"
+STUB
+  chmod 755 "$stub_bin/curl"
+}
+
+run_push() {
+  local d="$1"
+  PATH="$stub_bin:$PATH" MOA_WORKFLOW_DIR="$d" MOA_WORKFLOW_KEY=stub \
+    MOA_SUPABASE_URL="https://stub.invalid" MOA_SUPABASE_KEY=dummy \
+    "$S/transition.sh" flush >/dev/null 2>&1
+}
+
+seed_spool() {
+  mkdir -p "$1"
+  printf '%s\n' \
+    '{"table":"interval","row":{"interval_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state":"x","scope":"y"}}' \
+    >"$1/spool.jsonl"
+}
+
+d400="$mt/http400"; seed_spool "$d400"; make_curl_stub 400; run_push "$d400"
+[ -s "$d400/rejected.jsonl" ] \
+  && ok "4xx 는 rejected.jsonl 로 간다" || bad "4xx 행이 rejected.jsonl 에 없습니다"
+[ ! -s "$d400/sent.jsonl" ] \
+  && ok "4xx 는 sent.jsonl 로 가지 않는다" || bad "거절된 행이 sent.jsonl 로 넘어갔습니다"
+[ ! -s "$d400/spool.jsonl" ] \
+  && ok "4xx 는 spool 에서 빠진다" || bad "영구 실패가 spool 에 남아 계속 재시도됩니다"
+jq -e '.http_code == "400" and (.table == "interval")' "$d400/rejected.jsonl" >/dev/null 2>&1 \
+  && ok "거절 기록에 테이블과 HTTP 코드가 있다" || bad "거절 기록이 비었습니다"
+
+# 마이그레이션 전에는 새 컬럼 때문에 PostgREST 가 PGRST204 로 400 을 냅니다. 잘못된 행이
+# 아니라 배포 순서 문제이므로 격리하면 flush 한 번에 행이 영구히 갇힙니다.
+dsc="$mt/http400-schema"; seed_spool "$dsc"
+make_curl_stub 400 '{"code":"PGRST204","message":"Could not find the active_seconds column of interval in the schema cache"}'
+run_push "$dsc"
+[ -s "$dsc/spool.jsonl" ] \
+  && ok "스키마 캐시 4xx 는 spool 에 남아 마이그레이션 뒤 복구된다" \
+  || bad "마이그레이션 전 4xx 가 spool 에서 행을 지웠습니다"
+[ ! -s "$dsc/rejected.jsonl" ] \
+  && ok "스키마 캐시 4xx 는 격리하지 않는다" \
+  || bad "복구 가능한 4xx 가 rejected.jsonl 로 격리됐습니다"
+[ ! -s "$dsc/sent.jsonl" ] \
+  && ok "스키마 캐시 4xx 는 sent.jsonl 로 가지 않는다" \
+  || bad "거절된 행이 sent.jsonl 로 넘어갔습니다"
+
+d500="$mt/http500"; seed_spool "$d500"; make_curl_stub 500; run_push "$d500"
+[ -s "$d500/spool.jsonl" ] \
+  && ok "5xx 는 spool 에 남아 재시도된다" || bad "일시 실패인데 spool 이 비었습니다"
+[ ! -s "$d500/sent.jsonl" ] \
+  && ok "5xx 는 sent.jsonl 로 가지 않는다" || bad "실패한 행이 sent.jsonl 로 넘어갔습니다"
+
+d201="$mt/http201"; seed_spool "$d201"; make_curl_stub 201; run_push "$d201"
+[ -s "$d201/sent.jsonl" ] \
+  && ok "2xx 만 sent.jsonl 로 간다" || bad "성공한 행이 sent.jsonl 에 없습니다"
+[ ! -s "$d201/spool.jsonl" ] \
+  && ok "2xx 는 spool 에서 빠진다" || bad "성공했는데 spool 에 남았습니다"
+
+[ -s "$d400/push.log" ] && awk -F'\t' '$2=="interval" && $4=="400"' "$d400/push.log" | grep -q . \
+  && ok "전송 로그에 테이블과 HTTP 코드가 남는다" || bad "push.log 가 없거나 코드가 없습니다"
+if grep -q 'dummy' "$d400/push.log" 2>/dev/null; then
+  bad "push.log 에 자격증명이 남습니다"
+else
+  ok "push.log 는 자격증명을 남기지 않음"
+fi
+rm -rf "$stub_bin"
+
 head_ "전송 실패에도 상태 전환이 된다"
 MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=push \
   MOA_SUPABASE_URL="http://127.0.0.1:1" MOA_SUPABASE_KEY=dummy \
@@ -533,6 +638,74 @@ printf '%s\n' "$codex_out" | awk -F'\t' '
   && ok "Codex 는 none 또는 partial 로 구분된다" \
   || bad "Codex 판정이 잘못됐습니다: $codex_out"
 
+head_ "실작업 시간과 방치 구간"
+as="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  active_seconds_for claude "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+[ "$as" = 3 ] \
+  && ok "창 안 첫 turn 과 마지막 turn 의 차이를 잰다" \
+  || bad "active_seconds 가 3 이 아닙니다: '$as'"
+as_missing="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  active_seconds_for claude "'"$et"'/none.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+[ -z "$as_missing" ] \
+  && ok "transcript 가 없으면 실작업 시간은 비어 있다" \
+  || bad "없는 transcript 에서 값을 냈습니다: '$as_missing'"
+# Codex transcript 도 최상위 .timestamp 를 싣습니다. runtime 으로 막으면 Codex 구간이
+# 전부 active_seconds NULL 이 되어 집계에서 통째로 빠졌습니다.
+as_codex="$(MOA_WORKFLOW_DIR="$mt/workflow" bash -c '
+  store="'"$mt"'/workflow"; . "'"$S"'/telemetry.sh"
+  active_seconds_for codex "'"$et"'/tx.jsonl" 2026-08-24T00:00:00Z 2026-08-24T00:00:10Z')"
+[ "$as_codex" = 3 ] \
+  && ok "Codex 구간도 실작업 시간을 잰다" \
+  || bad "Codex 구간의 실작업 시간이 비었습니다: '$as_codex'"
+
+# stale 은 "벽시계가 길다"가 아니라 "벽시계가 길고 잰 실작업이 그 절반에 못 미친다"입니다.
+# 읽히는 transcript 로 짧은 실작업을 만들어 그 분기를 지나갑니다.
+st="$mt/stale-test"; mkdir -p "$st"
+printf '%s\n' \
+  '{"timestamp":"2026-08-24T00:00:00.000Z","message":{"model":"m","usage":{"input_tokens":1,"output_tokens":1}}}' \
+  '{"timestamp":"2026-08-24T00:00:07.000Z","message":{"model":"m","usage":{"input_tokens":2,"output_tokens":2}}}' \
+  >"$st/tx.jsonl"
+jq -nc --arg p "$st/tx.jsonl" \
+  '{hook_event_name:"SessionStart",session_id:"stale",transcript_path:$p}' \
+  | MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale MOA_LAUNCHER_DIR="$mt/bin" MOA_INSTALL_ROOT="$mt" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale \
+  "$S/transition.sh" start --state implementing --scope S-1 >/dev/null 2>&1
+# 시작 시각을 과거로 돌려 벽시계만 긴 구간을 만듭니다. transcript 의 turn 이 창에 들어오도록
+# startedAt 도 같이 과거로 돌립니다.
+jq --argjson e "$(( $(date +%s) - 90000 ))" \
+  '.startedAtEpoch = $e | .startedAt = "2026-08-24T00:00:00Z"' \
+  "$st/stale/active.json" >"$st/stale/active.tmp" && mv "$st/stale/active.tmp" "$st/stale/active.json"
+MOA_WORKFLOW_DIR="$st" MOA_WORKFLOW_KEY=stale \
+  "$S/transition.sh" start --state testing --scope S-1 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing") | .outcome == "stale" and .active_seconds == 7' \
+  "$st/spool.jsonl" >/dev/null 2>&1 \
+  && ok "벽시계가 길고 잰 실작업이 그 절반에 못 미치면 stale 이다" \
+  || bad "잰 방치 구간이 stale 로 표시되지 않거나 active_seconds 가 7 이 아닙니다"
+
+# 못 쟀다는 것은 방치의 증거가 아닙니다. 예전에는 실작업을 못 잰 구간을 전부 stale 로
+# 재분류해 Codex 구간이 집계 쿼리에서 통째로 빠졌습니다.
+nst="$mt/stale-unmeasured"; mkdir -p "$nst"
+jq -nc '{hook_event_name:"SessionStart",session_id:"nostale",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR="$nst" MOA_WORKFLOW_KEY=nostale MOA_LAUNCHER_DIR="$mt/bin" MOA_INSTALL_ROOT="$mt" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$nst" MOA_WORKFLOW_KEY=nostale \
+  "$S/transition.sh" start --state implementing --scope S-2 >/dev/null 2>&1
+jq --argjson e "$(( $(date +%s) - 90000 ))" '.startedAtEpoch = $e' \
+  "$nst/nostale/active.json" >"$nst/nostale/active.tmp" \
+  && mv "$nst/nostale/active.tmp" "$nst/nostale/active.json"
+MOA_WORKFLOW_DIR="$nst" MOA_WORKFLOW_KEY=nostale \
+  "$S/transition.sh" start --state testing --scope S-2 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .active_seconds == null and .outcome == "transitioned"' \
+  "$nst/spool.jsonl" >/dev/null 2>&1 \
+  && ok "실작업을 못 잰 구간은 벽시계가 길어도 stale 이 아니다" \
+  || bad "못 잰 구간이 stale 로 재분류됩니다"
+
 jq -e 'select(.table == "session") | .row.ended_at | type == "string"' "$sp" >/dev/null 2>&1 \
   && ok "hook-end 가 session 을 닫는다" \
   || bad "session 이 닫히지 않았습니다"
@@ -601,6 +774,79 @@ MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=codex \
   "$S/transition.sh" metrics | grep -q implementation \
   && ok "저장된 상태 계측 조회" || bad "상태 계측 조회가 실패했습니다"
 
+head_ "세션 디렉터리는 payload 의 session_id 를 따른다"
+# Codex 는 CODEX_SESSION_ID 를 주지 않습니다. 환경변수만 보면 한 머신의 모든 Codex
+# 세션이 cwd 해시 디렉터리 하나를 공유하며 서로의 session.json 을 덮어썼습니다.
+pt="$mt/payload"; mkdir -p "$pt/workflow"
+hook_bare() {
+  jq -nc --arg id "$1" --arg path "$2" --arg cwd "$3" \
+    '{hook_event_name:"SessionStart",session_id:$id,transcript_path:$path,cwd:$cwd}' \
+  | env -u MOA_WORKFLOW_KEY -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID \
+      HOME="$test_home" MOA_WORKFLOW_DIR="$pt/workflow" MOA_LAUNCHER_DIR="$pt/bin" \
+      "$S/transition.sh" hook-start codex >/dev/null 2>&1
+}
+hook_bare 01a0aaaa-0000-7000-8000-000000000001 "-" "$claude_cwd"
+hook_bare 01a0bbbb-0000-7000-8000-000000000002 "-" "$claude_cwd"
+[ -r "$pt/workflow/01a0aaaa-0000-7000-8000-000000000001/session.json" ] \
+  && [ -r "$pt/workflow/01a0bbbb-0000-7000-8000-000000000002/session.json" ] \
+  && ok "환경변수 없이도 Codex 세션마다 디렉터리가 갈린다" \
+  || bad "Codex 세션이 디렉터리를 공유합니다"
+if ls -d "$pt/workflow"/cwd-* >/dev/null 2>&1; then
+  bad "payload 가 있는데 cwd 해시 디렉터리를 만들었습니다"
+else
+  ok "payload 가 있으면 cwd 해시 디렉터리를 만들지 않음"
+fi
+# hook 은 selfcheck 와 같은 PWD 에서 돌므로 여기서 같은 방식으로 키를 만듭니다.
+idx_key="cwd-$(printf '%s' "$PWD" | cksum | awk '{print $1}')"
+[ "$(cat "$pt/workflow/index/$idx_key" 2>/dev/null)" \
+  = 01a0bbbb-0000-7000-8000-000000000002 ] \
+  && ok "hook 이 cwd 별 index 에 최신 session_id 를 남긴다" \
+  || bad "cwd 별 index 가 없거나 최신이 아닙니다"
+jq -e '.startedAtEpoch | type == "number"' \
+  "$pt/workflow/01a0bbbb-0000-7000-8000-000000000002/session.json" >/dev/null 2>&1 \
+  && ok "session 에 startedAtEpoch 가 있다" || bad "session 에 startedAtEpoch 가 없습니다"
+jq -e 'select(.table == "session") | .row
+  | select(.session_id == "01a0bbbb-0000-7000-8000-000000000002")
+  | .workflow_key == "01a0bbbb-0000-7000-8000-000000000002"' \
+  "$pt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "spool 의 session 행 workflow_key 가 해석된 디렉터리 키와 같다" \
+  || bad "session 행 workflow_key 가 payload 의 session_id 와 다릅니다"
+
+head_ "start 가 index 로 세션을 찾고 오래된 세션은 버린다"
+start_bare() {
+  ( cd "$claude_cwd" && env -u MOA_WORKFLOW_KEY -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID \
+      HOME="$test_home" MOA_WORKFLOW_DIR="$1" \
+      "$S/transition.sh" start --state "$2" --scope IDX >/dev/null 2>&1 )
+}
+it="$mt/index-test"; mkdir -p "$it/index"
+cwd_key="$(cd "$claude_cwd" && printf 'cwd-%s' "$(printf '%s' "$PWD" | cksum | awk '{print $1}')")"
+mkdir -p "$it/sess-fresh"
+jq -nc --argjson epoch "$(date +%s)" \
+  '{version:1,runtime:"codex",sessionId:"sess-fresh",transcriptPath:"-",cwd:"-",
+    startedAt:"2026-08-31T00:00:00Z",startedAtEpoch:$epoch}' >"$it/sess-fresh/session.json"
+printf 'sess-fresh\n' >"$it/index/$cwd_key"
+start_bare "$it" implementing
+start_bare "$it" testing
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .session_id == "sess-fresh" and .session_source == "index"' \
+  "$it/spool.jsonl" >/dev/null 2>&1 \
+  && ok "index 로 최근 세션을 찾아 붙는다" || bad "index 로 세션을 못 찾았습니다"
+
+ot="$mt/orphan-test"; mkdir -p "$ot/index" "$ot/sess-old"
+jq -nc --argjson epoch "$(( $(date +%s) - 200000 ))" \
+  '{version:1,runtime:"codex",sessionId:"sess-old",transcriptPath:"-",cwd:"-",
+    startedAt:"2026-08-24T00:00:00Z",startedAtEpoch:$epoch}' >"$ot/sess-old/session.json"
+printf 'sess-old\n' >"$ot/index/$cwd_key"
+start_bare "$ot" implementing
+start_bare "$ot" testing
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .session_id == null and .session_source == "orphan"' \
+  "$ot/spool.jsonl" >/dev/null 2>&1 \
+  && ok "12시간 넘은 세션에는 붙지 않고 orphan 으로 남긴다" \
+  || bad "오래된 남의 세션에 구간이 잘못 귀속됩니다"
+
 # 옛 스키마 active.json 이 남아 있으면 close_active 가 "null: unbound variable" 로 죽어
 # SessionStart hook 전체가 실패했다.
 head_ "옛 스키마 상태 파일"
@@ -608,7 +854,9 @@ mkdir -p "$mt/workflow/legacy"
 printf '%s\n' '{"version":1,"status":"working","skill":"writing-a-prd","scope":"PRO-1","startedAt":"2026-08-18T10:33:09Z"}' \
   >"$mt/workflow/legacy/active.json"
 legacy_ctx="$(jq -nc '{hook_event_name:"SessionStart",session_id:"legacy",transcript_path:"-"}' | \
-  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=legacy "$S/transition.sh" hook-start claude 2>/dev/null)"
+  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=legacy \
+  MOA_LAUNCHER_DIR="$mt/bin" MOA_INSTALL_ROOT="$mt" \
+  "$S/transition.sh" hook-start claude 2>/dev/null)"
 printf '%s' "$legacy_ctx" | jq -e '.hookSpecificOutput.hookEventName == "SessionStart"' >/dev/null 2>&1 \
   && ok "옛 상태 파일이 있어도 SessionStart 가 성공" || bad "옛 상태 파일에서 SessionStart 가 죽습니다"
 jq -e '.status == "closed" and .closedReason == "legacy-schema"' \
@@ -622,12 +870,162 @@ jq -e --slurpfile _ /dev/null '
 # interval 행에는 cwd 열이 없습니다 — 클론 경로는 사람마다 달라 집계 키가 못 됩니다.
 # session 행의 repo·branch 가 그 자리를 대신합니다.
 jq -e 'select(.table == "session") | .row
-  | (.repo | type == "string") and (.branch | type == "string")' \
+  | has("repo") and has("branch")
+    and (.repo == null or (.repo | type == "string" and . != ""))
+    and (.branch == null or (.branch | type == "string" and . != ""))' \
   "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
-  && ok "session 행이 repo·branch 로 작업 위치를 남긴다" \
-  || bad "session 행에 repo·branch 가 없습니다"
+  && ok "session 행이 repo·branch 로 작업 위치를 남기거나 NULL 이다" \
+  || bad "session 행의 repo·branch 에 빈 문자열이 실립니다"
+
+head_ "측정 실패는 0 이 아니라 NULL 이다"
+ut="$mt/usage-test"; mkdir -p "$ut"
+jq -nc '{hook_event_name:"SessionStart",session_id:"nousage",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR="$ut" MOA_WORKFLOW_KEY=nousage MOA_LAUNCHER_DIR="$mt/bin" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$ut" MOA_WORKFLOW_KEY=nousage \
+  "$S/transition.sh" start --state implementing --scope U-1 >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$ut" MOA_WORKFLOW_KEY=nousage \
+  "$S/transition.sh" start --state testing --scope U-1 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .input == null and .output == null and .cached == null and .cache_write == null
+    and .usage_source == "no-transcript"' \
+  "$ut/spool.jsonl" >/dev/null 2>&1 \
+  && ok "transcript 가 없으면 토큰이 NULL 이고 usage_source 가 no-transcript 다" \
+  || bad "못 잰 토큰이 0 으로 기록됩니다"
+
+# @tsv 는 JSON null 을 빈 칸으로 냅니다. 자리표시자가 없으면 column 이 인접 구분자를 접어
+# started_at 이 input 칸으로 밀리고 sort 키도 엉뚱한 열을 가리켰습니다.
+metrics_out="$(MOA_WORKFLOW_DIR="$ut" MOA_WORKFLOW_KEY=nousage "$S/transition.sh" metrics 2>/dev/null)"
+printf '%s\n' "$metrics_out" \
+  | awk 'NF && (NF != 8 || $NF !~ /^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T/) {exit 1}' \
+  && ok "토큰이 NULL 이어도 metrics 의 열이 밀리지 않는다" \
+  || bad "metrics 열이 밀렸습니다: $metrics_out"
+
+gt="$mt/usage-gone"; mkdir -p "$gt"
+jq -nc --arg p "$mt/does-not-exist.jsonl" \
+  '{hook_event_name:"SessionStart",session_id:"gone",transcript_path:$p}' \
+  | MOA_WORKFLOW_DIR="$gt" MOA_WORKFLOW_KEY=gone MOA_LAUNCHER_DIR="$mt/bin" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$gt" MOA_WORKFLOW_KEY=gone \
+  "$S/transition.sh" start --state implementing --scope U-2 >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$gt" MOA_WORKFLOW_KEY=gone \
+  "$S/transition.sh" start --state testing --scope U-2 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing") | .usage_source == "unreadable"' \
+  "$gt/spool.jsonl" >/dev/null 2>&1 \
+  && ok "transcript 를 못 읽으면 usage_source 가 unreadable 이다" \
+  || bad "읽기 실패가 구분되지 않습니다"
+
+jq -e 'select(.table == "interval") | .row
+  | select(.session_id == "claude" and .state == "writing-a-prd")
+  | .usage_source == "ok" and .input == 15' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "정상 측정은 usage_source 가 ok 다" || bad "정상 측정 표시가 없습니다"
+jq -e 'select(.table == "interval") | .row
+  | select(.session_id == "codex" and .state == "implementation")
+  | .usage_source == "codex-total"' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "Codex 는 usage_source 가 codex-total 이다" || bad "Codex 측정 출처가 없습니다"
+
+# transcript 는 읽히는데 token_count 이벤트가 없으면 "안 썼다"가 아니라 "못 쟀다"입니다.
+# 예전에는 0 을 내서 그 구간이 measured zero 로 codex-total 에 실렸습니다.
+cxn="$mt/codex-notoken"; mkdir -p "$cxn"
+printf '%s\n' '{"type":"event_msg","payload":{"type":"agent_message","message":"토큰 이벤트 없음"}}' \
+  >"$cxn/tx.jsonl"
+jq -nc --arg p "$cxn/tx.jsonl" \
+  '{hook_event_name:"SessionStart",session_id:"cxnone",transcript_path:$p}' \
+  | MOA_WORKFLOW_DIR="$cxn" MOA_WORKFLOW_KEY=cxnone MOA_LAUNCHER_DIR="$mt/bin" MOA_INSTALL_ROOT="$mt" \
+    "$S/transition.sh" hook-start codex >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$cxn" MOA_WORKFLOW_KEY=cxnone \
+  "$S/transition.sh" start --state implementing --scope X-1 >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$cxn" MOA_WORKFLOW_KEY=cxnone \
+  "$S/transition.sh" start --state testing --scope X-1 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .usage_source == "unreadable" and .input == null and .output == null' \
+  "$cxn/spool.jsonl" >/dev/null 2>&1 \
+  && ok "token_count 가 없는 Codex transcript 는 unreadable 이다" \
+  || bad "선택자가 못 맞춘 Codex 구간이 측정된 0 으로 기록됩니다"
+
+head_ "빈 작업 위치는 NULL 이다"
+nt="$mt/nullrepo"; mkdir -p "$nt"
+jq -nc '{hook_event_name:"SessionStart",session_id:"nullrepo",transcript_path:"-",cwd:"/"}' \
+  | ( cd / && MOA_WORKFLOW_DIR="$nt" MOA_WORKFLOW_KEY=nullrepo MOA_LAUNCHER_DIR="$mt/bin" \
+      "$S/transition.sh" hook-start claude >/dev/null 2>&1 )
+jq -e 'select(.table == "session") | .row
+  | has("repo") and has("branch")
+    and (.repo == null or (.repo | type == "string" and . != ""))
+    and (.branch == null or (.branch | type == "string" and . != ""))' \
+  "$nt/spool.jsonl" >/dev/null 2>&1 \
+  && ok "repo·branch 는 값이 있거나 NULL 이다" \
+  || bad "repo·branch 에 빈 문자열이 실립니다"
+
+head_ "state 어휘"
+ct="$mt/canon"; mkdir -p "$ct"
+jq -nc '{hook_event_name:"SessionStart",session_id:"canon",transcript_path:"-"}' \
+  | MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon MOA_LAUNCHER_DIR="$mt/bin" \
+    "$S/transition.sh" hook-start claude >/dev/null 2>&1
+for s in implement made-up-state writing-an-issue; do
+  MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
+    "$S/transition.sh" start --state "$s" --scope C-1 >/dev/null 2>&1
+done
+MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
+  "$S/transition.sh" start --state testing --scope C-1 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implement")
+  | .state_canonical == "implementing"' "$ct/spool.jsonl" >/dev/null 2>&1 \
+  && ok "alias 를 canonical 로 바꾸고 원본 state 를 보존한다" \
+  || bad "alias 가 canonical 로 매핑되지 않습니다"
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "writing-an-issue")
+  | .state_canonical == "writing-an-issue"' "$ct/spool.jsonl" >/dev/null 2>&1 \
+  && ok "writing-an-issue 는 canonical 이라 자기 자신으로 매핑된다" \
+  || bad "writing-an-issue 가 canonical 로 인식되지 않습니다"
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "made-up-state") | .state_canonical == null' \
+  "$ct/spool.jsonl" >/dev/null 2>&1 \
+  && ok "사전에 없는 이름은 state_canonical 이 null 이다" \
+  || bad "미등록 이름 처리가 잘못됐습니다"
+MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
+  "$S/transition.sh" start --state another-unknown --scope C-1 >/dev/null 2>&1
+[ $? = 0 ] \
+  && ok "사전에 없어도 상태 전환을 막지 않는다" \
+  || bad "미등록 이름이 상태 전환을 막습니다"
+MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
+  "$S/transition.sh" start --state yet-another --scope C-1 2>&1 >/dev/null \
+  | grep -q . \
+  && ok "사전에 없으면 stderr 로 알린다" || bad "미등록 이름에 안내가 없습니다"
+jq -e '(.canonical | length) > 0 and (.alias | type == "object")' \
+  "$here/registry/states.json" >/dev/null 2>&1 \
+  && ok "state 사전이 읽힌다" || bad "registry/states.json 이 깨졌습니다"
+jq -e '[.alias[]] - .canonical | length == 0' "$here/registry/states.json" >/dev/null 2>&1 \
+  && ok "모든 alias 가 canonical 을 가리킨다" || bad "canonical 에 없는 alias 대상이 있습니다"
+
+head_ "스키마 v3"
+for col in state_canonical usage_source active_seconds session_source; do
+  grep -q "^  $col " "$here/db/schema.sql" \
+    && ok "schema.sql 에 $col 이 있다" || bad "schema.sql 에 $col 이 없습니다"
+  grep -q "add column if not exists $col" "$here/db/migrations/002-schema-v3.sql" \
+    && ok "마이그레이션에 $col 이 있다" || bad "마이그레이션에 $col 이 없습니다"
+done
+grep -q 'if not exists' "$here/db/migrations/002-schema-v3.sql" \
+  && ok "마이그레이션이 멱등하다" || bad "마이그레이션이 멱등하지 않습니다"
+jq -e 'select(.table == "interval") | .row | .schema_version == 3' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "새 구간은 schema_version 3 이다" || bad "schema_version 이 3 이 아닙니다"
+jq -e 'select(.table == "interval") | .row
+  | select(.session_id == "old") | .schema_version == 2' \
+  "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
+  && ok "이관된 옛 행은 schema_version 2 로 남는다" \
+  || bad "이관 행의 schema_version 이 바뀌었습니다"
 
 rm -rf "$mt"
+
+head_ "스위트 격리"
+[ "$real_home_before" = "$(real_home_fingerprint)" ] \
+  && ok "스위트가 실제 \$HOME/.heymoa 를 건드리지 않는다" \
+  || bad "스위트가 실제 \$HOME/.heymoa 의 launcher 나 moa 링크를 덮어썼습니다"
 
 printf '\n'
 [ $fail -eq 0 ] && { printf '전부 통과했습니다.\n'; exit 0; }
