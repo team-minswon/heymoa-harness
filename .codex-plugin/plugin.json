@@ -1,7 +1,7 @@
 {
   "name": "moa",
-  "version": "0.1.0+codex.20260824022329",
-  "description": "HeyMoa \uae30\ud68d \ubb38\uc11c \ud750\ub984\uacfc \uac1c\ubc1c \uacc4\uce21\uc744 \uc81c\uacf5\ud558\ub294 \uacf5\ud1b5 \ud558\ub124\uc2a4",
+  "version": "0.2.0+codex.20260831141636",
+  "description": "HeyMoa 기획 문서 흐름과 개발 계측을 제공하는 공통 하네스",
   "author": {
     "name": "team-minswon",
     "url": "https://github.com/team-minswon"
@@ -17,9 +17,9 @@
   "skills": "./skills/",
   "hooks": "./hooks/codex-hooks.json",
   "interface": {
-    "displayName": "HeyMoa \uacf5\ud1b5 \ud558\ub124\uc2a4",
-    "shortDescription": "PRD\ubd80\ud130 \uc774\uc288\uc640 \uad6c\ud604 \uacc4\ud68d\uae4c\uc9c0 \uc5f0\uacb0\ud558\ub294 HeyMoa \ubb38\uc11c \ud750\ub984",
-    "longDescription": "PRD, \ud504\ub85c\uc81d\ud2b8 \ubb38\uc11c, \uc774\uc288 \ucd08\uc548, spec, plan\uc744 \uc77c\uad00\ub41c \ud750\ub984\uc73c\ub85c \uc791\uc131\ud558\uace0 \uac80\ud1a0\ud558\ub3c4\ub85d \ub3d5\ub294 HeyMoa \ud300 \uacf5\ud1b5 \ud558\ub124\uc2a4\uc785\ub2c8\ub2e4.",
+    "displayName": "HeyMoa 공통 하네스",
+    "shortDescription": "PRD부터 이슈와 구현 계획까지 연결하는 HeyMoa 문서 흐름",
+    "longDescription": "PRD, 프로젝트 문서, 이슈 초안, spec, plan을 일관된 흐름으로 작성하고 검토하도록 돕는 HeyMoa 팀 공통 하네스입니다.",
     "developerName": "team-minswon",
     "category": "Productivity",
     "capabilities": [
@@ -29,9 +29,9 @@
     ],
     "websiteURL": "https://github.com/team-minswon/heymoa-harness",
     "defaultPrompt": [
-      "HeyMoa PRD \uc791\uc131 \ud750\ub984\uc744 \uc2dc\uc791\ud574\uc918.",
-      "\ud504\ub85c\uc81d\ud2b8 \ubb38\uc11c\ub97c \uac80\ud1a0\ud558\uace0 \uc774\uc288 \ucd08\uc548\uc744 \ub9cc\ub4e4\uc5b4\uc918.",
-      "\ud604\uc7ac \ubb38\uc11c \ud750\ub984\uacfc \uacc4\uce21 \uc0c1\ud0dc\ub97c \ud655\uc778\ud574\uc918."
+      "HeyMoa PRD 작성 흐름을 시작해줘.",
+      "프로젝트 문서를 검토하고 이슈 초안을 만들어줘.",
+      "현재 문서 흐름과 계측 상태를 확인해줘."
     ],
     "brandColor": "#2563EB"
   }
