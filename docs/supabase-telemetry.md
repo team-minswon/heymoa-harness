@@ -36,7 +36,10 @@ subagent 행이 먼저 도착해도 적재할 수 있어야 합니다.
 외부 공개 프로젝트나 신뢰하지 않는 클라이언트에 같은 policy를 복사하지 않습니다.
 
 이미 이전 버전을 적용한 프로젝트는 [`db/migrations/002-schema-v3.sql`](../db/migrations/002-schema-v3.sql)을
-SQL Editor에서 실행합니다. 모든 문장이 멱등해 여러 번 실행해도 안전합니다.
+SQL Editor에서 실행합니다. 모든 문장이 멱등해 여러 번 실행해도 안전합니다. 이 마이그레이션은
+하네스를 올리기 직전이나 직후에 적용합니다. 적용 전까지는 PostgREST가 새 컬럼을 몰라 전송이
+거절되고 행이 `spool.jsonl`에 그대로 쌓입니다. 행을 잃지는 않으며, 마이그레이션을 적용한
+다음 전송에서 그대로 복구됩니다.
 
 ## 2. API 키를 준비합니다
 
@@ -176,6 +179,9 @@ order by tokens desc nulls last;
 - `moa-transition flush`가 행 단위로 재시도하는 과정에서 4xx(영구 실패)로 거절된 행은
   `rejected.jsonl`로 옮기고 응답 본문 앞 500자를 함께 남깁니다. 다시 보내지 않습니다. 원인을
   고친 뒤 그 파일의 `row`만 `spool.jsonl`로 되돌려 재전송합니다.
+- 다만 응답이 스키마 캐시 문제(`PGRST204`, `schema cache`, `Could not find the`)를 가리키면
+  격리하지 않고 `spool.jsonl`에 남깁니다. 컬럼이 없는 것은 잘못된 행이 아니라 마이그레이션을
+  아직 안 적용한 배포 순서 문제이며, 적용하면 그대로 복구됩니다.
 - hook 경로(`SessionStart`·`SessionEnd`·상태 전환)는 5초 예산 때문에 배치 전송만 시도합니다.
   배치가 4xx 로 거절되면 행을 격리하지 않고 `spool.jsonl` 에 남깁니다. Supabase 스키마나 RLS
   가 아직 안 맞아서 나는 4xx 는 고친 뒤 다음 전송에서 그대로 복구되기 때문입니다. 영구적으로

@@ -16,6 +16,15 @@ export MOA_SUPABASE_ENDPOINT="/nonexistent/selfcheck-has-no-credentials"
 export MOA_SUPABASE_URL=""
 export MOA_SUPABASE_KEY=""
 
+# 실제 $HOME/.heymoa 도 건드리면 안 됩니다. MOA_LAUNCHER_DIR 없이 hook-start 를 부르면
+# register_launcher 가 사용자의 launcher 와 moa 심볼릭 링크를 이 체크아웃으로 덮어씁니다.
+# 시작과 끝의 지문을 비교해 그 회귀를 잡습니다.
+real_home_fingerprint() {
+  { readlink "$HOME/.heymoa/moa" 2>/dev/null
+    stat -c '%i %Y' "$HOME/.heymoa/moa" "$HOME/.heymoa/bin/moa-transition" 2>/dev/null; } | cksum
+}
+real_home_before="$(real_home_fingerprint)"
+
 ok()   { printf '  ✅ %s\n' "$1"; }
 bad()  { printf '  ❌ %s\n' "$1"; fail=1; }
 head_() { printf '\n%s\n' "$1"; }
@@ -450,6 +459,7 @@ head_ "HTTP 상태에 따라 spool 을 다르게 처리한다"
 # sent.jsonl 로 넘어가 영구 유실됩니다. 이 검사가 그 회귀를 잡습니다.
 stub_bin="$mt/stubbin"; mkdir -p "$stub_bin"
 make_curl_stub() {
+  printf '%s' "${2:-stub body}" >"$stub_bin/body.txt"
   cat >"$stub_bin/curl" <<STUB
 #!/usr/bin/env bash
 # -o <file> 로 지정된 본문 파일에 응답을 쓰고 -w 형식 대신 코드를 그대로 냅니다.
@@ -459,7 +469,7 @@ while [ \$# -gt 0 ]; do
   shift
 done
 cat >/dev/null
-[ -z "\$out" ] || printf 'stub body' >"\$out"
+[ -z "\$out" ] || cat "$stub_bin/body.txt" >"\$out"
 printf '%s' "$1"
 STUB
   chmod 755 "$stub_bin/curl"
@@ -488,6 +498,21 @@ d400="$mt/http400"; seed_spool "$d400"; make_curl_stub 400; run_push "$d400"
   && ok "4xx 는 spool 에서 빠진다" || bad "영구 실패가 spool 에 남아 계속 재시도됩니다"
 jq -e '.http_code == "400" and (.table == "interval")' "$d400/rejected.jsonl" >/dev/null 2>&1 \
   && ok "거절 기록에 테이블과 HTTP 코드가 있다" || bad "거절 기록이 비었습니다"
+
+# 마이그레이션 전에는 새 컬럼 때문에 PostgREST 가 PGRST204 로 400 을 냅니다. 잘못된 행이
+# 아니라 배포 순서 문제이므로 격리하면 flush 한 번에 행이 영구히 갇힙니다.
+dsc="$mt/http400-schema"; seed_spool "$dsc"
+make_curl_stub 400 '{"code":"PGRST204","message":"Could not find the active_seconds column of interval in the schema cache"}'
+run_push "$dsc"
+[ -s "$dsc/spool.jsonl" ] \
+  && ok "스키마 캐시 4xx 는 spool 에 남아 마이그레이션 뒤 복구된다" \
+  || bad "마이그레이션 전 4xx 가 spool 에서 행을 지웠습니다"
+[ ! -s "$dsc/rejected.jsonl" ] \
+  && ok "스키마 캐시 4xx 는 격리하지 않는다" \
+  || bad "복구 가능한 4xx 가 rejected.jsonl 로 격리됐습니다"
+[ ! -s "$dsc/sent.jsonl" ] \
+  && ok "스키마 캐시 4xx 는 sent.jsonl 로 가지 않는다" \
+  || bad "거절된 행이 sent.jsonl 로 넘어갔습니다"
 
 d500="$mt/http500"; seed_spool "$d500"; make_curl_stub 500; run_push "$d500"
 [ -s "$d500/spool.jsonl" ] \
@@ -829,7 +854,9 @@ mkdir -p "$mt/workflow/legacy"
 printf '%s\n' '{"version":1,"status":"working","skill":"writing-a-prd","scope":"PRO-1","startedAt":"2026-08-18T10:33:09Z"}' \
   >"$mt/workflow/legacy/active.json"
 legacy_ctx="$(jq -nc '{hook_event_name:"SessionStart",session_id:"legacy",transcript_path:"-"}' | \
-  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=legacy "$S/transition.sh" hook-start claude 2>/dev/null)"
+  MOA_WORKFLOW_DIR="$mt/workflow" MOA_WORKFLOW_KEY=legacy \
+  MOA_LAUNCHER_DIR="$mt/bin" MOA_INSTALL_ROOT="$mt" \
+  "$S/transition.sh" hook-start claude 2>/dev/null)"
 printf '%s' "$legacy_ctx" | jq -e '.hookSpecificOutput.hookEventName == "SessionStart"' >/dev/null 2>&1 \
   && ok "옛 상태 파일이 있어도 SessionStart 가 성공" || bad "옛 상태 파일에서 SessionStart 가 죽습니다"
 jq -e '.status == "closed" and .closedReason == "legacy-schema"' \
@@ -867,6 +894,14 @@ jq -e 'select(.table == "interval") | .row
   && ok "transcript 가 없으면 토큰이 NULL 이고 usage_source 가 no-transcript 다" \
   || bad "못 잰 토큰이 0 으로 기록됩니다"
 
+# @tsv 는 JSON null 을 빈 칸으로 냅니다. 자리표시자가 없으면 column 이 인접 구분자를 접어
+# started_at 이 input 칸으로 밀리고 sort 키도 엉뚱한 열을 가리켰습니다.
+metrics_out="$(MOA_WORKFLOW_DIR="$ut" MOA_WORKFLOW_KEY=nousage "$S/transition.sh" metrics 2>/dev/null)"
+printf '%s\n' "$metrics_out" \
+  | awk 'NF && (NF != 8 || $NF !~ /^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T/) {exit 1}' \
+  && ok "토큰이 NULL 이어도 metrics 의 열이 밀리지 않는다" \
+  || bad "metrics 열이 밀렸습니다: $metrics_out"
+
 gt="$mt/usage-gone"; mkdir -p "$gt"
 jq -nc --arg p "$mt/does-not-exist.jsonl" \
   '{hook_event_name:"SessionStart",session_id:"gone",transcript_path:$p}' \
@@ -892,6 +927,26 @@ jq -e 'select(.table == "interval") | .row
   | .usage_source == "codex-total"' \
   "$mt/workflow/spool.jsonl" >/dev/null 2>&1 \
   && ok "Codex 는 usage_source 가 codex-total 이다" || bad "Codex 측정 출처가 없습니다"
+
+# transcript 는 읽히는데 token_count 이벤트가 없으면 "안 썼다"가 아니라 "못 쟀다"입니다.
+# 예전에는 0 을 내서 그 구간이 measured zero 로 codex-total 에 실렸습니다.
+cxn="$mt/codex-notoken"; mkdir -p "$cxn"
+printf '%s\n' '{"type":"event_msg","payload":{"type":"agent_message","message":"토큰 이벤트 없음"}}' \
+  >"$cxn/tx.jsonl"
+jq -nc --arg p "$cxn/tx.jsonl" \
+  '{hook_event_name:"SessionStart",session_id:"cxnone",transcript_path:$p}' \
+  | MOA_WORKFLOW_DIR="$cxn" MOA_WORKFLOW_KEY=cxnone MOA_LAUNCHER_DIR="$mt/bin" MOA_INSTALL_ROOT="$mt" \
+    "$S/transition.sh" hook-start codex >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$cxn" MOA_WORKFLOW_KEY=cxnone \
+  "$S/transition.sh" start --state implementing --scope X-1 >/dev/null 2>&1
+MOA_WORKFLOW_DIR="$cxn" MOA_WORKFLOW_KEY=cxnone \
+  "$S/transition.sh" start --state testing --scope X-1 >/dev/null 2>&1
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "implementing")
+  | .usage_source == "unreadable" and .input == null and .output == null' \
+  "$cxn/spool.jsonl" >/dev/null 2>&1 \
+  && ok "token_count 가 없는 Codex transcript 는 unreadable 이다" \
+  || bad "선택자가 못 맞춘 Codex 구간이 측정된 0 으로 기록됩니다"
 
 head_ "빈 작업 위치는 NULL 이다"
 nt="$mt/nullrepo"; mkdir -p "$nt"
@@ -966,6 +1021,11 @@ jq -e 'select(.table == "interval") | .row
   || bad "이관 행의 schema_version 이 바뀌었습니다"
 
 rm -rf "$mt"
+
+head_ "스위트 격리"
+[ "$real_home_before" = "$(real_home_fingerprint)" ] \
+  && ok "스위트가 실제 \$HOME/.heymoa 를 건드리지 않는다" \
+  || bad "스위트가 실제 \$HOME/.heymoa 의 launcher 나 moa 링크를 덮어썼습니다"
 
 printf '\n'
 [ $fail -eq 0 ] && { printf '전부 통과했습니다.\n'; exit 0; }

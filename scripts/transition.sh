@@ -138,18 +138,22 @@ resolve_session_source() {
 }
 
 usage_for() {
-  local runtime="$1" main="$2" sub
+  local runtime="$1" main="$2" sub codex_usage
   main="$(resolve_path "$main")"
   if [ "$main" = "-" ]; then printf '0\t0\t0\t0\n'; return 3; fi
   if [ ! -r "$main" ]; then printf '0\t0\t0\t0\n'; return 4; fi
 
   if [ "$runtime" = codex ]; then
-    jq -r '
+    codex_usage="$(jq -r '
       select(.type == "event_msg" and .payload.type == "token_count")
       | .payload.info.total_token_usage
       | [(.input_tokens // 0), (.output_tokens // 0),
          (.cached_input_tokens // 0), (.cache_write_input_tokens // 0)] | @tsv
-    ' "$main" 2>/dev/null | tail -1
+    ' "$main" 2>/dev/null | tail -1)"
+    # 읽히긴 했는데 선택자가 아무것도 못 맞추면 "안 썼다"가 아니라 "못 쟀다"입니다.
+    # 0 을 내면 호출부의 폴백이 그걸 측정된 값으로 기록합니다.
+    if [ -z "$codex_usage" ]; then printf '0\t0\t0\t0\n'; return 4; fi
+    printf '%s\n' "$codex_usage"
     return 0
   fi
 
@@ -179,9 +183,10 @@ usage_source_of() {
 
 close_active() {
   local outcome="${1:-session-ended}"
-  local status interval_id runtime session_id transcript cwd state state_canonical scope started started_epoch
+  local status interval_id runtime session_id transcript state state_canonical scope started started_epoch
   local baseline current input output cached cache_write seconds ended seq src
   local usage_rc usage_source baseline_source tokens active_sec active_json
+  local i_model i_effort i_denials i_hookerr i_enrich
   [ -r "$active" ] || return 0
   status="$(jq -r '.status // ""' "$active")"
   [ "$status" = working ] || return 0
@@ -199,7 +204,6 @@ close_active() {
   runtime="$(jq -r '.runtime // "unknown"' "$active")"
   session_id="$(jq -r '.sessionId // "-"' "$active")"
   transcript="$(jq -r '.transcriptPath // "-"' "$active")"
-  cwd="$(jq -jr '.cwd // "-"' "$active" | tr '\t\r\n' '___')"
   state="$(jq -r '.state' "$active")"
   state_canonical="$(jq -r '.stateCanonical // ""' "$active")"
   scope="$(jq -r '.scope' "$active")"
@@ -469,10 +473,14 @@ metrics)
   # sent_file 은 Task 3의 spool_drop 이 생겨야 존재합니다. 없는 파일을 cat 에 그대로
   # 넘기면 set -o pipefail 아래에서 cat 자체가 0이 아닌 값으로 끝나 metrics 전체가
   # 실패한 것처럼 보입니다. 있는 파일만 이어 붙입니다.
+  # 못 잰 토큰은 JSON null 이라 @tsv 가 빈 칸을 냅니다. 빈 칸이 있으면 column 이 연속
+  # 구분자를 하나로 접어 열이 밀리고, sort 도 엉뚱한 열을 키로 잡습니다. 자리표시자를
+  # 넣고 정렬은 탭 기준으로 started_at 열을 직접 가리킵니다.
   { [ -r "$sent_file" ] && cat "$sent_file"; [ -r "$spool_file" ] && cat "$spool_file"; true; } \
     | jq -r 'select(.table == "interval") | .row
-        | [.state, .scope, .seconds, .input, .output, .started_at] | @tsv' \
-    | sort -k6 | column -t -s$'\t'
+        | [.state, .scope, .seconds, (.input // "-"), (.output // "-"),
+           (.usage_source // "-"), (.outcome // "-"), .started_at] | @tsv' \
+    | sort -t$'\t' -k8,8 | column -t -s$'\t'
   ;;
 
 flush)

@@ -205,11 +205,19 @@ push_rows_individually() {
     case "$code" in
       2??) jq -nc --arg t "$table" --argjson r "$row" \
              '{table:$t,row:$r}' >>"$sent" 2>/dev/null ;;
-      4??) jq -nc --arg t "$table" --argjson r "$row" --arg code "$code" \
-             --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-             --arg body "$(head -c 500 "$body" 2>/dev/null)" \
-             '{table:$t,row:$r,rejected_at:$at,http_code:$code,response:$body}' \
-             >>"$rej" 2>/dev/null ;;
+      4??) # 컬럼이 없어서 나는 4xx 는 잘못된 행이 아니라 배포 순서 문제입니다. 아직
+           # db/migrations 를 적용하지 않은 것뿐이라 적용하면 그대로 복구됩니다.
+           # 격리하면 spool 에서도 sent 에서도 빠져 손으로 되돌려야 하므로 남깁니다.
+           if grep -qiE 'PGRST204|schema cache|Could not find the' "$body" 2>/dev/null; then
+             jq -nc --arg t "$table" --argjson r "$row" \
+               '{table:$t,row:$r}' >>"$keep" 2>/dev/null
+           else
+             jq -nc --arg t "$table" --argjson r "$row" --arg code "$code" \
+               --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+               --arg body "$(head -c 500 "$body" 2>/dev/null)" \
+               '{table:$t,row:$r,rejected_at:$at,http_code:$code,response:$body}' \
+               >>"$rej" 2>/dev/null
+           fi ;;
       *)   jq -nc --arg t "$table" --argjson r "$row" \
              '{table:$t,row:$r}' >>"$keep" 2>/dev/null ;;
     esac
