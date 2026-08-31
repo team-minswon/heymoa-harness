@@ -872,7 +872,7 @@ ct="$mt/canon"; mkdir -p "$ct"
 jq -nc '{hook_event_name:"SessionStart",session_id:"canon",transcript_path:"-"}' \
   | MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon MOA_LAUNCHER_DIR="$mt/bin" \
     "$S/transition.sh" hook-start claude >/dev/null 2>&1
-for s in implement made-up-state; do
+for s in implement made-up-state writing-an-issue; do
   MOA_WORKFLOW_DIR="$ct" MOA_WORKFLOW_KEY=canon \
     "$S/transition.sh" start --state "$s" --scope C-1 >/dev/null 2>&1
 done
@@ -883,6 +883,11 @@ jq -e 'select(.table == "interval") | .row
   | .state_canonical == "implementing"' "$ct/spool.jsonl" >/dev/null 2>&1 \
   && ok "alias 를 canonical 로 바꾸고 원본 state 를 보존한다" \
   || bad "alias 가 canonical 로 매핑되지 않습니다"
+jq -e 'select(.table == "interval") | .row
+  | select(.state == "writing-an-issue")
+  | .state_canonical == "writing-an-issue"' "$ct/spool.jsonl" >/dev/null 2>&1 \
+  && ok "writing-an-issue 는 canonical 이라 자기 자신으로 매핑된다" \
+  || bad "writing-an-issue 가 canonical 로 인식되지 않습니다"
 jq -e 'select(.table == "interval") | .row
   | select(.state == "made-up-state") | .state_canonical == null' \
   "$ct/spool.jsonl" >/dev/null 2>&1 \

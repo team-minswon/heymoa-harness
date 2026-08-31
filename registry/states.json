@@ -7,6 +7,7 @@
     "opening-a-project",
     "picking-up-an-issue",
     "decomposing-issues",
+    "writing-an-issue",
     "writing-a-spec",
     "writing-a-plan",
     "implementing",
@@ -46,6 +47,7 @@
     "verification": "verifying",
     "verification-before-completion": "verifying",
     "systematic-debugging": "debugging",
-    "documentation": "writing-project-docs"
+    "documentation": "writing-project-docs",
+    "docs": "writing-project-docs"
   }
 }
