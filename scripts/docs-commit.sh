@@ -46,6 +46,8 @@ command -v jq >/dev/null 2>&1 || die 2 "jq 가 필요합니다."
 DOCS="$("$here/scripts/repo-context.sh" MOA_DOCS_ROOT 2>/dev/null)"
 [ -n "$DOCS" ] || die 4 "docs 레포를 못 찾았습니다."
 DOCS_GITHUB="$(jq -r '.docs.github' "$registry")"
+# 부르는 레포. 그 레포의 contractMirrors(코드가 원본인 생성 계약의 docs 사본)만 경계 밖에서 허용합니다.
+REPO="$("$here/scripts/repo-context.sh" MOA_REPO 2>/dev/null || true)"
 BASE_REF="$(jq -r '.docs.defaultRef' "$registry")"
 
 mode="" branch="" base="" title="" body_file="" dry=0
@@ -123,9 +125,11 @@ stage_allowed() {
 
 # 파일 목록 하나를 받아 쓰기 경계를 겁니다. stage_allowed 와 rebase 뒤 재검사가 같이 씁니다.
 check_boundary() {
-  local files="$1" allowed outside="" f pfx ok
+  local files="$1" allowed mirrors outside="" f pfx ok
   [ -n "$files" ] || return 0
   allowed="$(jq -r '.docs.writablePrefixes[]' "$registry")"
+  mirrors="$(jq -r --arg r "$REPO" '.repos[$r].contractMirrors // [] | .[]' "$registry")"
+  [ -z "$mirrors" ] || allowed="$(printf '%s\n%s\n' "$allowed" "$mirrors")"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     ok=0
@@ -137,11 +141,11 @@ check_boundary() {
 
   if [ -n "$outside" ]; then
     git -C "$WT" reset --quiet 2>/dev/null
-    die 6 "쓰기 경계를 벗어난 파일이 있습니다. 이 하네스는 docs 에서 다음만 씁니다:
-$(printf '  %s\n' "$allowed" | sed 's/^  $//')
+    die 6 "쓰기 경계를 벗어난 파일이 있습니다. 이 하네스는 docs 에서 다음만 씁니다 (경로 접두사와 이 레포의 계약 미러):
+$(printf '%s\n' "$allowed" | sed 's/^/  /')
 경계 밖:
 $outside
-정본을 고쳐야 하면 사람이 별도 PR 로 합니다."
+정본을 고쳐야 하면 사람이 별도 PR 로 합니다. 생성 계약의 미러면 registry 의 repos.<레포>.contractMirrors 에 있어야 합니다."
   fi
 }
 

@@ -15,7 +15,7 @@
 | `moa-repo-context` / `scripts/repo-context.sh` | `moa-repo-context [MOA_VERIFY]`, `--root <레포>` | remote로 현재 레포를 판정하고 레지스트리 설정 전체 또는 한 필드를 출력. `--root`는 다른 레포의 로컬 경로를 해석 |
 | `moa-docs-read` / `scripts/docs-read.sh` | `--sha`, `--ls`, `--cat`, `--project`, `--prd`, `--spec`, `--spec-path`, `--ref` | docs를 fetch한 원격 ref에서 읽고 provenance를 stderr에 출력 |
 | `moa-docs-commit` / `scripts/docs-commit.sh` | `--prepare`, `--checkpoint`, `--finish`, `--abort`와 `--branch` | 격리 docs worktree 준비, 허용 경로 검사, `--checkpoint`는 commit과 push, `--finish`는 거기에 PR까지 |
-| `moa-merge-worktree` / `scripts/merge-worktree.sh` | `<source-worktree>` | target에서 source를 rebase·검증하고 APP→PRO 또는 PRO→integration 규칙대로 병합 |
+| `moa-merge-worktree` / `scripts/merge-worktree.sh` | `<source-worktree> [--title "[APP-N] 제목"]` | target에서 source를 rebase·검증하고 APP→PRO 또는 PRO→integration 규칙대로 병합. APP 병합은 `--title`이 squash 커밋 제목이고 필수 |
 | `moa-transition` / `scripts/transition.sh` | `start`, `status`, `metrics`, `flush` | workflow 상태와 spool 관리 |
 | `scripts/telemetry.sh` | 직접 실행하지 않음 | `transition.sh`가 source하는 JSONL 적재·enrichment·Supabase 전송 모듈 |
 | `scripts/selfcheck.sh` | 인자 없음 | manifest, shell, docs 경계, 레포 판정, merge, 계측 회귀 검사 |

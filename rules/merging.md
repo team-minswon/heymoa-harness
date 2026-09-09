@@ -74,10 +74,14 @@ worktree에서 로컬로 합치고 push합니다. 각 PRO 브랜치 안에서는
 확인하고 실험하며, 리뷰는 integration으로 들어갈 때 한 번입니다.
 
 ```bash
-$HOME/.heymoa/moa/scripts/merge-worktree.sh <source-worktree>
+$HOME/.heymoa/moa/scripts/merge-worktree.sh <source-worktree> --title "[APP-N] <Linear 이슈 제목>"
 ```
 
 이 스크립트가 계층을 판정하고 rebase, 검증, squash 또는 fast-forward를 순서대로 처리합니다.
+APP 을 합칠 때 `--title` 이 squash 커밋 제목이고 필수입니다. 이슈 하나 = 커밋 하나이므로 그
+제목이 기록에서 이슈를 대표해야 하고, 브랜치 slug 로는 무엇을 했는지 읽히지 않습니다.
+`docs-commit.sh --land` 와 같은 규칙이며 번호가 source 브랜치와 다르면 거부합니다. PRO →
+integration 은 fast-forward 라 제목을 받지 않습니다.
 `exit 3`은 전제 위반, `exit 4`는 rebase 충돌입니다. 둘 다 손으로 풀고 다시 실행합니다.
 **push는 하지 않으니** 이어서 직접 올립니다.
 
