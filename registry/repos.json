@@ -51,7 +51,7 @@
       "adr": "adr/",
       "product": "product/"
     },
-    "$comment": "writablePrefixes 밖은 읽기만 한다. docs-commit.sh 가 이 경계를 강제한다. refs 는 경로 접두사가 가장 긴 항목이 이긴다 — architecture 가 아직 main 에 없어서 둔 항목이고, 머지되면 지운다. projectBranch 는 spec 이 프로젝트가 끝날 때까지 모이는 docs PRO 브랜치다. 코드 레포의 projectBranches 가 true 일 때만 쓰고, prdBranch 와 다른 브랜치다 — PRD 묶음은 Linear 발행 전에 main 으로 먼저 들어간다."
+    "$comment": "writablePrefixes 밖은 읽기만 한다. docs-commit.sh 가 이 경계를 강제한다. 예외는 부르는 레포의 repos.<name>.contractMirrors — 그 레포 코드가 원본인 생성 계약의 docs 사본이라 이슈와 같은 흐름에서 옮긴다 (asyncapi-web-server.yml 같은 합본은 넣지 않는다). refs 는 경로 접두사가 가장 긴 항목이 이긴다 — architecture 가 아직 main 에 없어서 둔 항목이고, 머지되면 지운다. projectBranch 는 spec 이 프로젝트가 끝날 때까지 모이는 docs PRO 브랜치다. 코드 레포의 projectBranches 가 true 일 때만 쓰고, prdBranch 와 다른 브랜치다 — PRD 묶음은 Linear 발행 전에 main 으로 먼저 들어간다."
   },
   "repos": {
     "heymoa-server": {
@@ -63,6 +63,9 @@
       "usesPullRequests": true,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
       "verify": "./gradlew spotlessCheck build",
+      "contractMirrors": [
+        "contracts/specs/openapi3-server.yml"
+      ],
       "note": "유일한 public edge. 계약을 고쳤으면 ./gradlew clean openapi3 — clean 을 빼면 삭제한 경로가 되살아난다. WebSocket 은 루트 asyncapi.yml 이 원본이고 npx @asyncapi/cli validate 는 CI 에 없다."
     },
     "heymoa-web": {
@@ -85,6 +88,9 @@
       "usesPullRequests": true,
       "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
       "verify": "uv run ruff check . && uv run mypy && uv run lint-imports --cache-dir .cache/import-linter && uv run pytest",
+      "contractMirrors": [
+        "contracts/specs/openapi3-ai.yml"
+      ],
       "pathAliases": [
         "heymoa-agent"
       ],

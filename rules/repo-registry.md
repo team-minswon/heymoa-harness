@@ -34,6 +34,7 @@ Git remote URL을 먼저 확인합니다. worktree 디렉터리 이름은 브랜
 | `verify` | 해당 레포의 완료 검증 명령 전문 |
 | `pathAliases` | 계측에서 같은 레포로 처리할 이전 경로 목록 |
 | `note` | 해당 레포에서 주의할 사항. skill이 사용자에게 그대로 전달 |
+| `contractMirrors` | 그 레포 코드가 원본인 생성 계약의 docs 사본 경로. `docs-commit.sh`가 `writablePrefixes` 밖이어도 이 파일만 허용합니다 — 미러는 이슈와 같은 흐름에서 옮겨야 소비자 레포가 낡은 계약으로 코드를 만들지 않습니다. 합본(다른 레포 구간이 섞인 파일)은 넣지 않습니다 |
 
 ## 공통 설정
 
@@ -94,3 +95,5 @@ $HOME/.heymoa/moa/scripts/repo-context.sh --root heymoa-web
 
 `docs.writablePrefixes`는 이 하네스가 수정할 수 있는 docs 경로를 정합니다. 현재는
 `projects/`만 허용합니다. 범위를 넓히려면 먼저 변경 이유와 정본 소유권을 확인합니다.
+유일한 예외가 부르는 레포의 `contractMirrors`입니다 — 정본이 그 레포 코드이고 docs 쪽은
+생성물이라 소유권이 분명합니다.
