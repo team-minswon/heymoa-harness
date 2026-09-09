@@ -101,7 +101,8 @@ $HOME/.heymoa/moa/scripts/docs-read.sh --ref <docs PRO 브랜치> --spec APP-123
 
 원칙 전문은 `$HOME/.heymoa/moa/rules/merging.md`에 있습니다.
 
-base가 PRO나 부모 APP이면 target worktree에서 `merge-worktree.sh <구현 worktree>`로 합칩니다.
+base가 PRO나 부모 APP이면 target worktree에서 `merge-worktree.sh <구현 worktree> --title "[APP-123] <이슈 제목>"`로
+합칩니다. 제목은 `--land`에 준 것과 같은 Linear 이슈 제목이고 squash 커밋 제목이 됩니다.
 PR을 열지 않습니다. **이 스크립트는 push하지 않습니다.** 이어서 직접 올리고, 원격 반영을
 확인한 뒤 넘어갑니다. base가 integration이면 `MOA_USES_PR`에 따라 PR 병합 또는 같은
 스크립트입니다.

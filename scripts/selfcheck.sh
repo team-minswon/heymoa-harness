@@ -209,12 +209,24 @@ git -C "$app_wt" commit -qm change
 printf '%s\n' '#!/usr/bin/env bash' 'printf '\''%s\n'\'' "$*" >>"${MOA_TEST_LOG:?}"' >"$fake_bin/pnpm"
 chmod +x "$fake_bin/pnpm"
 before="$(git -C "$pro_wt" rev-list --count HEAD)"
+( cd "$pro_wt" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
+  "$S/merge-worktree.sh" "$app_wt" >/dev/null 2>&1 ); rc=$?
+[ $rc -eq 2 ] && ok "APP 병합은 --title 없이는 거부 (exit 2)" \
+  || bad "APP 병합이 --title 없이 exit $rc 로 끝났습니다 (2 여야 합니다)"
+( cd "$pro_wt" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
+  "$S/merge-worktree.sh" "$app_wt" --title "[APP-999] 다른 이슈 제목" >/dev/null 2>&1 ); rc=$?
+[ $rc -eq 2 ] && ok "--title 의 번호가 source 브랜치와 다르면 거부 (exit 2)" \
+  || bad "번호가 다른 --title 이 exit $rc 로 끝났습니다 (2 여야 합니다)"
+: >"$verify_log"
 if ( cd "$pro_wt" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
-  "$S/merge-worktree.sh" "$app_wt" >/dev/null 2>&1 ); then
+  "$S/merge-worktree.sh" "$app_wt" --title "[APP-451] 실시간 문맥 경계" >/dev/null 2>&1 ); then
   after="$(git -C "$pro_wt" rev-list --count HEAD)"
   [ "$after" -eq $((before + 1)) ] && [ -f "$pro_wt/change.txt" ] \
     && ok "APP를 검증하고 PRO에 commit 하나로 병합" \
     || bad "APP 병합 결과가 commit 하나가 아닙니다"
+  [ "$(git -C "$pro_wt" log -1 --format=%s)" = "[APP-451] 실시간 문맥 경계" ] \
+    && ok "squash 커밋 제목이 --title 의 Linear 이슈 제목" \
+    || bad "squash 커밋 제목이 --title 과 다릅니다: $(git -C "$pro_wt" log -1 --format=%s)"
   [ "$(wc -l <"$verify_log" | tr -d ' ')" = 2 ] \
     && ok "레지스트리 verify 실행" || bad "verify 명령을 전부 실행하지 않았습니다"
 else
@@ -244,14 +256,14 @@ git -C "$merge_repo" worktree add -q "$child_wt" feat/app-461/child
 printf '%s\n' child >"$child_wt/child.txt"
 git -C "$child_wt" add child.txt && git -C "$child_wt" commit -qm child
 ( cd "$parent_wt" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
-  "$S/merge-worktree.sh" "$child_wt" >/dev/null 2>&1 ); rc=$?
+  "$S/merge-worktree.sh" "$child_wt" --title "[APP-461] 자식 이슈" >/dev/null 2>&1 ); rc=$?
 [ $rc -eq 3 ] && ok "계층 없는 레포는 APP → APP 을 거부 (exit 3)" \
   || bad "계층 없는 레포에서 APP → APP 이 exit $rc 로 끝났습니다 (3 이어야 합니다)"
 git -C "$merge_repo" remote set-url origin git@github.com:team-minswon/heymoa-ai.git
 cp "$fake_bin/pnpm" "$fake_bin/uv"
 before="$(git -C "$parent_wt" rev-list --count HEAD)"
 if ( cd "$parent_wt" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
-  "$S/merge-worktree.sh" "$child_wt" >/dev/null 2>&1 ) \
+  "$S/merge-worktree.sh" "$child_wt" --title "[APP-461] 자식 이슈" >/dev/null 2>&1 ) \
   && [ "$(git -C "$parent_wt" rev-list --count HEAD)" -eq $((before + 1)) ] \
   && git -C "$parent_wt" log -1 --format=%s | grep -q '^\[APP-461\]'; then
   ok "하위 APP를 부모 APP에 commit 하나로 병합"
