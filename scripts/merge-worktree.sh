@@ -3,8 +3,11 @@
 #
 #   merge-worktree.sh <source-worktree>
 
-# APP → PRO: source를 PRO에 rebase, verify, squash commit
+# APP → PRO (또는 부모 APP): source를 target에 rebase, verify, squash commit
 # PRO → integration: source를 integration에 rebase, verify, fast-forward
+#
+# APP 단계는 PR 을 열지 않고 항상 이 스크립트로 합칩니다. PR 은 integration 관문에서만 씁니다
+# (rules/merging.md). push 는 하지 않으니 호출한 쪽이 이어서 올립니다.
 
 set -uo pipefail
 
@@ -38,6 +41,7 @@ target_branch="$(git -C "$target_root" branch --show-current)"
 [ -n "$target_branch" ] || die 3 "target worktree가 detached HEAD입니다."
 
 integration="$($context MOA_INTEGRATION_BRANCH)" || exit $?
+hierarchy="$($context MOA_BRANCH_HIERARCHY)" || exit $?
 verify="$($context MOA_VERIFY)" || exit $?
 [ -n "$verify" ] || die 3 "이 레포에는 verify 명령이 없습니다."
 
@@ -45,8 +49,14 @@ mode=""
 issue=""
 if [[ "$source_branch" =~ (^|/)app-([0-9]+)(/|-) ]]; then
   issue="APP-${BASH_REMATCH[2]}"
-  [[ "$target_branch" =~ ^pro-[0-9]+/ ]] \
-    || die 3 "APP 브랜치의 target은 PRO 브랜치여야 합니다: $target_branch"
+  if [[ "$target_branch" =~ (^|/)app-([0-9]+)(/|-) ]]; then
+    # 부모 APP 으로 합치는 것은 이슈 계층이 곧 브랜치 계층인 레포에서만 있습니다.
+    [ "$hierarchy" = true ] \
+      || die 3 "이 레포는 branchHierarchy 가 아니라서 APP → APP 병합이 없습니다: $target_branch"
+  else
+    [[ "$target_branch" =~ ^pro-[0-9]+/ ]] \
+      || die 3 "APP 브랜치의 target은 PRO 브랜치나 부모 APP 브랜치여야 합니다: $target_branch"
+  fi
   mode=issue
 elif [[ "$source_branch" =~ ^pro-[0-9]+/ ]] && [ "$target_branch" = "$integration" ]; then
   mode=project

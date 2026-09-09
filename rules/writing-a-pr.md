@@ -3,12 +3,17 @@
 PR은 리뷰어가 **코드를 열기 전에** 무엇을 왜 바꿨는지 판단하는 자리입니다. 리뷰어가 diff를
 읽어야만 알 수 있는 것은 본문에 있어야 합니다.
 
+PR을 여는 자리는 관문 넷뿐입니다. 코드는 PRO → integration과 PRO 없는 레포의 APP →
+integration, docs는 PRD 묶음과 PRO → `main`입니다. APP → PRO는 PR 없이 합칩니다
+([`merging.md`](merging.md)).
+
 레포에 `.github/pull_request_template.md`가 있으면 **그 템플릿이 이깁니다.** 이 파일은 템플릿이
 없는 레포와 docs 레포에 적용합니다.
 
 ## 제목
 
-`MOA_PR_TITLE` 형식에 Linear 이슈 제목을 그대로 넣습니다. 제목 문체는
+APP PR은 `MOA_PR_TITLE` 형식에 Linear 이슈 제목을 그대로 넣습니다. PRO PR은 `[PRO-N]` 뒤에
+Linear 프로젝트 이름입니다. 제목 문체는
 `$HOME/.heymoa/moa/skills/writing-an-issue/references/rules.md`가 정합니다.
 
 **커밋 제목과 형식이 다릅니다.** 커밋은 conventional prefix와 한국어 요약을 쓰고 이슈 번호를
@@ -42,6 +47,9 @@ Closes APP-nnn
 절이 비면 지우지 말고 `없음`이라고 적습니다. 빈 절과 없는 절은 다릅니다 — 없는 절은 안 본
 것인지 없는 것인지 구분되지 않습니다.
 
+`Closes APP-nnn`은 APP → integration PR에만 씁니다. PRO PR은 닫을 이슈가 여럿이라 `Closes`
+대신 들어간 `[APP-N]` 커밋 목록을 `변경`에 적습니다. 이슈는 `finalizing-an-issue`가 닫습니다.
+
 ## 검증 절에 거짓말을 넣지 않습니다
 
 **돌리지 않은 명령을 적지 않습니다.** 체크박스가 있는 레포에서 안 돌리고 체크하면 그 관문이
@@ -57,8 +65,8 @@ Closes APP-nnn
 
 ## docs 레포 PR
 
-`Closes APP-nnn`을 쓰지 않습니다. 이슈를 닫는 것은 구현 PR입니다. 대신 이슈와 구현 브랜치를
-링크합니다.
+`Closes APP-nnn`을 쓰지 않습니다. 이슈를 닫는 것은 `finalizing-an-issue`입니다. 대신 이슈와
+구현 브랜치를 링크합니다.
 
 마감 단계의 docs PR이면 `변경`에 **무엇이 spec과 달라졌는지**를 적습니다. 달라진 것이 없으면
 `설계 변경 없음`이라고 적습니다.

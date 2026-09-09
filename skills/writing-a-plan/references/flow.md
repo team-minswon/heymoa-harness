@@ -16,11 +16,13 @@
 
 **spec 이 없으면 쓰지 않습니다.** 첫 동작이 그 확인입니다.
 
-spec 은 `writing-a-spec` 이 push 한 **브랜치에 있습니다.** `origin/main` 에는 구현이 끝나고
-`finalizing-an-issue` 가 합친 뒤에야 들어갑니다. 그래서 브랜치를 먼저 읽습니다.
+spec 은 `writing-a-spec` 이 push 한 **브랜치에 있습니다.** base(docs PRO 브랜치 또는
+`origin/main`)에는 구현이 끝나고 `finalizing-an-issue` 가 합친 뒤에야 들어갑니다. 그래서
+브랜치를 먼저 읽습니다.
 
 ```bash
 $HOME/.heymoa/moa/scripts/docs-read.sh --ref docs/app-123/<slug> --spec APP-123
+$HOME/.heymoa/moa/scripts/docs-read.sh --ref docs/pro-15/specs --spec APP-123  # 이미 PRO 에 합쳐진 경우
 $HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123    # 이미 main 에 합쳐진 경우
 ```
 
@@ -165,8 +167,8 @@ PRO 브랜치를 만들 때 이름은 `MOA_PROJECT_BRANCH_PATTERN` 이 정하고
 git -C <레포 루트> push origin "origin/<integration>:refs/heads/<PRO 브랜치>"
 ```
 
-`MOA_USES_PR=false` 인 레포는 나중에 로컬 병합의 target 이 될 PRO 워크트리도 함께 만듭니다.
-`merge-worktree.sh` 가 그 트리 안에서 실행돼야 합니다.
+나중에 로컬 병합의 target 이 될 PRO 워크트리도 함께 만듭니다. APP → PRO 는 PR 없이
+`merge-worktree.sh` 로 합치고, 그 스크립트는 PRO 트리 안에서 실행돼야 합니다.
 
 ```bash
 git -C <레포 루트> fetch origin --prune
@@ -208,4 +210,4 @@ assignee 는 브랜치를 만들 때 이미 옮겼습니다.
 다음은 구현이고 **이 하네스의 범위 밖**입니다. plan 경로와 브랜치 이름, 마지막 관문,
 사용자가 확인한 구현 범위를 요약하고 구현 레포의 하네스로 `APP-123`을 착수하라고 안내합니다.
 
-구현이 끝나면 `/moa:finalize APP-123` 이 PR 병합부터 docs 동기화까지 처리한다고 알립니다.
+구현이 끝나면 `/moa:finalize APP-123` 이 docs 반영, 병합, Linear 종료까지 처리한다고 알립니다.

@@ -8,7 +8,8 @@ flowchart TD
     DOCS --> READY["3. 구현을 병합 직전까지"]
     READY --> DOCSMERGE["4. docs 병합"]
     DOCSMERGE --> MERGE["5. 구현 병합"]
-    MERGE --> CLOSE["6. 이슈 닫기와 정리"]
+    MERGE --> PROJECT["6. 마지막 이슈면 프로젝트 마감"]
+    PROJECT --> CLOSE["7. 이슈 닫기와 정리"]
 ```
 
 **순서가 이 문서의 핵심입니다.** docs가 구현보다 먼저 들어가고, 구현이 들어갈 수 있는지를
@@ -61,30 +62,32 @@ push합니다. 1의 결과는 다른 base 위에서 난 것입니다.
 
 그다음 실제로 병합될 수 있는지 봅니다.
 
-- **PR을 쓰는 레포** — PR이 없으면 엽니다. 있으면 `baseRefName`이 아래 표의 base인지
-  확인합니다. `gh pr view --json mergeable,mergeStateStatus,reviewDecision,statusCheckRollup`
+- **base가 PRO나 부모 APP** — PR이 없습니다. target worktree가 깨끗하고 최신인지 봅니다.
+  여기가 막히는 원인은 target 상태입니다.
+- **base가 integration이고 `MOA_USES_PR=true`** (PRO 없는 레포) — PR이 없으면 엽니다. 있으면
+  `baseRefName`을 확인합니다. `gh pr view --json mergeable,mergeStateStatus,reviewDecision,statusCheckRollup`
   으로 승인·체크·브랜치 보호를 봅니다. PR 번호를 받아 둡니다.
-- **PR을 안 쓰는 레포** — target worktree가 깨끗하고 최신인지 봅니다. 여기가 막히는 원인은
-  PR이 아니라 target 상태입니다.
 
 막혀 있으면 무엇이 막는지 보고하고 멈춥니다.
 
-## 4. docs를 main에 병합합니다
+## 4. docs를 base에 병합합니다
+
+base는 코드와 같은 계층입니다. `MOA_PROJECT_BRANCHES=true`면 docs PRO 브랜치
+(`docs.projectBranch`에 PRO 번호), `false`면 `main`입니다. base는 2의 `--prepare`에만
+`--base`로 주고, 뒤 호출은 브랜치가 기억합니다. `main`이면 `--base`를 생략합니다.
 
 ```bash
-$HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123
+$HOME/.heymoa/moa/scripts/docs-read.sh --ref <docs PRO 브랜치> --spec APP-123
 ```
 
-| spec이 main에 | 2에서 고친 것 | 어떻게 |
+| spec이 base에 | 2에서 고친 것 | 어떻게 |
 |---|---|---|
-| 없음 | — | 열린 PR이 있으면 `--checkpoint`로 얹고, 없으면 `--finish` |
+| 없음 | — | `--land` |
 | 있음 | 없음 | 5로 갑니다 |
-| 있음 | 있음 | **새 브랜치로** 후속 PR |
+| 있음 | 있음 | **새 브랜치로** 같은 절차 |
 
-본문 양식은 `$HOME/.heymoa/moa/rules/writing-a-pr.md`가 정합니다. `Closes APP-123`은 쓰지
-않습니다 — 이슈를 닫는 것은 구현 PR입니다.
-
-PR과 변경 요약을 보여주고 병합 승인을 받습니다. 사용자가 미루면 여기서 멈춥니다.
+`--land`는 PR 없이 squash 커밋 하나로 base에 넣고 push까지 합니다. 제목은 `[APP-123] <이슈
+제목>`입니다. 무엇이 들어갈지 보여주고 확인을 받습니다. 사용자가 미루면 여기서 멈춥니다.
 
 ## 5. 구현을 병합합니다
 
@@ -98,12 +101,36 @@ PR과 변경 요약을 보여주고 병합 승인을 받습니다. 사용자가 
 
 원칙 전문은 `$HOME/.heymoa/moa/rules/merging.md`에 있습니다.
 
-PR을 안 쓰는 레포는 target worktree에서 `merge-worktree.sh <구현 worktree>`로 합칩니다.
-**이 스크립트는 push하지 않습니다.** 이어서 직접 올리고, 원격 반영을 확인한 뒤 넘어갑니다.
+base가 PRO나 부모 APP이면 target worktree에서 `merge-worktree.sh <구현 worktree>`로 합칩니다.
+PR을 열지 않습니다. **이 스크립트는 push하지 않습니다.** 이어서 직접 올리고, 원격 반영을
+확인한 뒤 넘어갑니다. base가 integration이면 `MOA_USES_PR`에 따라 PR 병합 또는 같은
+스크립트입니다.
 
-## 6. 이슈를 닫고 정리합니다
+## 6. 마지막 이슈면 프로젝트를 마감합니다
 
-4와 5가 둘 다 원격에서 확인된 뒤입니다. `Closes`가 이미 옮겼으면 상태만 확인합니다.
+프로젝트에 PRO 브랜치를 쓰는 레포(`MOA_PROJECT_BRANCHES=true`)가 하나라도 있으면 있는
+단계입니다. 이 이슈의 레포가 아니어도 판정합니다. 재개할 때도 건너뛰지 않습니다. Linear에서 이
+프로젝트의 다른 이슈가 모두 `Done`이면 이 이슈가 마지막입니다. 아니면 7로 갑니다.
+
+마지막이면 docs PRO 브랜치를 PR로 `main`에 올리고, 그 **뒤에** 코드 PRO 브랜치를
+integration으로 올립니다. 프로젝트가 여러 레포에 걸쳐 있으면 docs PR 하나 뒤에 레포마다 PRO
+→ integration을 차례로 합니다. 다른 레포의 PRO가 남아 있으면 그것까지 끝나야 마감입니다.
+
+```bash
+$HOME/.heymoa/moa/scripts/docs-commit.sh --prepare --branch <docs PRO 브랜치>
+$HOME/.heymoa/moa/scripts/docs-commit.sh --finish --branch <docs PRO 브랜치> \
+  --title "[PRO-15] <프로젝트 이름> spec"
+```
+
+코드 PRO → integration은 `MOA_USES_PR=true`면 PR(제목 `[PRO-15] <프로젝트 이름>`), `false`면
+integration worktree에서 `merge-worktree.sh <PRO worktree>`와 push입니다. docs PR과 코드 모두
+**rebase**로 합칩니다. squash하면 APP별 커밋이 하나로 뭉쳐 이슈 단위로 되돌릴 수 없습니다.
+원칙은 `$HOME/.heymoa/moa/rules/merging.md`에 있습니다.
+
+## 7. 이슈를 닫고 정리합니다
+
+4와 5가 둘 다 원격에서 확인된 뒤입니다. 이슈를 `Done`으로 옮깁니다. PRO 없는 레포에서
+`Closes`가 이미 옮겼으면 상태만 확인합니다.
 
 **⑤ 완료** 댓글 하나를 답니다. 형식은
 `$HOME/.heymoa/moa/skills/picking-up-an-issue/references/tracking.md`가 정합니다.
@@ -123,7 +150,7 @@ git -C <레포 루트> branch -D <APP 브랜치>
 ```markdown
 **APP-123 마감**
 
-- spec: <달라진 내용 또는 "변경 없음"> · docs PR <링크> 병합 완료
+- spec: <달라진 내용 또는 "변경 없음"> · `<base>`에 <SHA> 반영 완료
 - 계약 미러: <SHA 또는 "해당 없음">
 - 구현: <PR 링크 또는 squash commit> → `<base>`
 - 검증: `<MOA_VERIFY>` 통과

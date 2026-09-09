@@ -29,7 +29,7 @@ Git remote URL을 먼저 확인합니다. worktree 디렉터리 이름은 브랜
 | `linearLabel` | 이슈 조회와 생성에 사용할 라벨. `null`이면 라벨을 지정하지 않음 |
 | `projectBranches` | APP 브랜치와 integration branch 사이에 PRO 브랜치를 두는지 여부 |
 | `branchHierarchy` | 하위 이슈 브랜치가 부모 이슈 브랜치를 기준으로 생성되는지 여부 |
-| `usesPullRequests` | `false`이면 PR 없이 `verify`로 완료를 검증함 |
+| `usesPullRequests` | integration 브랜치로 들어갈 때 PR을 쓰는지. APP → PRO는 값과 무관하게 로컬 squash |
 | `planPath` | plan 문서 저장 경로. `{n}`은 이슈 번호, `{slug}`는 브랜치 슬러그 |
 | `verify` | 해당 레포의 완료 검증 명령 전문 |
 | `pathAliases` | 계측에서 같은 레포로 처리할 이전 경로 목록 |

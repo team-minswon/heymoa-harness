@@ -84,20 +84,19 @@ Source: PRO-31-I01 · docs projects/PRO-31-<이름>/docs/issues/PRO-31-I01-<slug
 
 선행이 없는 이슈는 `Todo`, 선행이 남은 이슈는 `Backlog`입니다.
 
-## 6. APP 번호 대응표를 PR로 엽니다
+## 6. APP 번호 대응표를 main에 넣습니다
 
 `issue-map.md`의 `미발행`만 APP 번호 링크로 바꿉니다. 검토된 초안 본문은 고치지 않습니다.
 
 ```bash
 $HOME/.heymoa/moa/scripts/docs-commit.sh --prepare \
   --branch docs/pro-31/linear-ids
-$HOME/.heymoa/moa/scripts/docs-commit.sh --finish \
+$HOME/.heymoa/moa/scripts/docs-commit.sh --land \
   --branch docs/pro-31/linear-ids \
-  --title "PRO-31 Linear 이슈 번호 연결"
+  --title "[PRO-31] Linear 이슈 번호 연결"
 ```
 
-PR 본문 양식은 `$HOME/.heymoa/moa/rules/writing-a-pr.md`가 정합니다. 이 PR도 자동 병합하지
-않습니다.
+PR 없이 squash 커밋 하나로 `main`에 들어갑니다. 무엇이 들어갈지 보여주고 확인을 받습니다.
 
 ## 7. 다음 이슈를 안내합니다
 

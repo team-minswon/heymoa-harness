@@ -2,7 +2,7 @@
 
 - 이슈: [APP-nnn](https://linear.app/minswon/issue/APP-nnn)
 - spec: docs `<읽은 ref>:projects/PRO-N-<이름>/spec/APP-nnn/spec.md` @ `<SHA>`
-  <!-- ref 는 실제로 읽은 것을 적는다. 보통 docs/app-nnn/<slug> 브랜치이고, 마감 뒤라면 origin/main 이다 -->
+  <!-- ref 는 실제로 읽은 것을 적는다. 보통 docs/app-nnn/<slug> 브랜치이고, 마감 뒤라면 docs PRO 브랜치나 origin/main 이다 -->
 - 프로젝트 브랜치: `<없음 또는 pro-N/<프로젝트-이름> ← integration branch>`
 - APP 브랜치: `feat/app-nnn/<slug>` ← `<프로젝트 브랜치 또는 부모 APP 브랜치>`
 - 병합: `<APP → base 방식, 프로젝트 브랜치를 쓰면 PRO → integration 방식>`

@@ -76,7 +76,7 @@ Mermaid는 사용자 흐름이나 프로젝트 경계를 글보다 명확하게 
 ```bash
 $HOME/.heymoa/moa/scripts/docs-commit.sh --checkpoint \
   --branch docs/pro-31/<영문-slug> \
-  --title "PRO-31 <프로젝트 이름> PRD"
+  --title "[PRO-31] <프로젝트 이름> PRD"
 ```
 
 `/moa:project-docs PRO-31`을 안내하고, 현재 세션에서 프로젝트 문서나 이슈 초안을 이어

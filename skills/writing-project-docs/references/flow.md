@@ -54,7 +54,7 @@ $HOME/.heymoa/moa/scripts/docs-commit.sh --prepare \
 ```bash
 $HOME/.heymoa/moa/scripts/docs-commit.sh --checkpoint \
   --branch docs/pro-31/<영문-slug> \
-  --title "PRO-31 프로젝트 보조 문서"
+  --title "[PRO-31] 프로젝트 보조 문서"
 ```
 
 `/moa:draft-issues PRO-31`을 안내하고 다음 스킬을 현재 세션에서 실행하지 않습니다.

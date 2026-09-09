@@ -86,7 +86,7 @@ skill은 반복 가능한 작업 절차입니다. 각 `SKILL.md`의 `description
 | `writing-a-prd` | 제품 결정이 확인된 새 주제 또는 기존 `PRO-N` | 전용 docs worktree의 `projects/PRO-N-*/prd.md` checkpoint | 결정 인계가 없거나 범위·성공 기준이 미확정 |
 | `writing-project-docs` | PRD 뒤 여러 이슈가 공유할 아키텍처·계약·데이터·운영·QA 설명이 필요할 때 | 선택한 문서만 프로젝트 `docs/`에 추가하고 같은 docs branch에 checkpoint | PRD만으로 충분하거나 문서가 답할 질문이 없음 |
 | `drafting-project-issues` | PRD와 선택한 프로젝트 문서가 준비됐을 때 | 레포별 `PRO-N-Ixx` 초안, Mermaid 의존 관계, 전체 docs 검토 PR | 문서가 구체화되지 않았거나 Linear 발행을 요구함 |
-| `opening-a-project` | 위 docs PR이 `origin/main`에 병합됐을 때 | 미리보기와 승인 뒤 Linear 프로젝트·APP 이슈 생성, 관계 검증, issue-map PR | main 미병합, 중복 프로젝트, 사용자 발행 승인 없음 |
+| `opening-a-project` | 위 docs PR이 `origin/main`에 병합됐을 때 | 미리보기와 승인 뒤 Linear 프로젝트·APP 이슈 생성, 관계 검증, issue-map 반영 | main 미병합, 중복 프로젝트, 사용자 발행 승인 없음 |
 | `picking-up-an-issue` | `APP-N` 작업을 시작·재개하거나 다음 단계를 판정할 때 | Linear 관계·댓글, PRD, spec, plan, blocker를 읽은 브리핑. 읽기 전용 | 이슈를 식별할 수 없거나 blocker가 남음 |
 | `decomposing-issues` | 한 이슈가 여러 레포·PR·독립 변경을 섞을 때 | 승인된 범위를 하위 Linear 이슈로 만들고 차단 관계 검증 | 중복 이슈, 분할 필요 없음, 분할 승인 없음 |
 | `writing-a-spec` | 이슈 요구는 정해졌지만 구현 설계가 열려 있을 때 | 전용 docs worktree의 `spec/APP-N/spec.md`, 필요시 보조 스키마. PR 없이 브랜치 push와 결정 요약 | 설계 결정 미확정, 근거 문서 누락, 쓰기 범위 밖 변경 |
@@ -119,8 +119,8 @@ moa:writing-a-plan을 사용해서 APP-321의 spec 브랜치와 현재 코드를
 | [`rules/repo-registry.md`](rules/repo-registry.md) | 레포·브랜치·검증·Linear 설정이 필요한 모든 작업 | [`registry/repos.json`](registry/repos.json)을 유일한 정본으로 사용. 미등록 레포에 기본값을 추측하지 않음 |
 | [`rules/writing-style.md`](rules/writing-style.md) | PRD, 프로젝트 문서, 이슈, spec, plan | 대상·행동·경로·정본·검증 기준을 구체적으로 씀. 정본이 따로 있는 값을 옮겨 적거나 참고 자료의 구조를 복사하지 않음 |
 | [`rules/issue-workflow.md`](rules/issue-workflow.md) | `APP-N` 하나를 착수·구현·마감하는 모든 단계 | 번호 없이 구현하지 않음. spec과 plan을 착수 전에 브랜치로 push(PR 없음). 마감에서 구현 결과를 docs로 되돌려 반영 |
-| [`rules/writing-a-pr.md`](rules/writing-a-pr.md) | PR을 여는 모든 단계 | 제목은 Linear 이슈 제목 그대로, 본문은 배경·변경·검증·영향 명사 라벨. 레포 템플릿이 있으면 그쪽이 우선 |
-| [`rules/merging.md`](rules/merging.md) | 브랜치를 합치는 모든 단계 | 받는 브랜치가 APP·PRO면 squash, integration이면 rebase. rebase → 검증 → 병합 순서를 지키고 계약 미러를 구현보다 먼저 올림 |
+| [`rules/writing-a-pr.md`](rules/writing-a-pr.md) | integration·docs `main` 관문에서 PR을 열 때 | 제목은 Linear 이슈·프로젝트 제목 그대로, 본문은 배경·변경·검증·영향 명사 라벨. 레포 템플릿이 있으면 그쪽이 우선 |
+| [`rules/merging.md`](rules/merging.md) | 브랜치를 합치는 모든 단계 | APP → PRO는 PR 없이 squash. integration·docs `main`으로는 PRO면 rebase, PRO 없는 레포의 APP과 PRD 묶음은 squash. rebase → 검증 → 병합 순서를 지키고 계약 미러를 구현보다 먼저 올림 |
 
 ### skill별 핵심 룰
 
@@ -130,7 +130,7 @@ moa:writing-a-plan을 사용해서 APP-321의 spec 브랜치와 현재 코드를
   Linear 발행까지 진행하지 않습니다.
 - 프로젝트 공통 문서는 여러 이슈가 함께 참고하는 내용만 분리합니다. 빈 문서, PRD 반복,
   이슈 하나만의 설계를 만들지 않습니다.
-- 이슈 초안은 한 레포·한 PR·한 리뷰·한 되돌림 단위로 나누고 `PRO-N-Ixx`를 사용합니다.
+- 이슈 초안은 한 레포·한 squash 커밋·한 되돌림 단위로 나누고 `PRO-N-Ixx`를 사용합니다.
   APP 번호를 추측하지 않습니다.
 - 프로젝트 발행은 docs `origin/main` 병합을 검토 완료로 보고, 생성 미리보기와 명시적 사용자
   승인 뒤에만 Linear를 수정합니다.
@@ -178,8 +178,9 @@ PRD는 제품 결과까지만 씁니다. 예상 이슈와 기능 분해는 넣�
 ```
 
 spec과 plan은 **구현 전에 브랜치로 올라갑니다.** PR은 열지 않습니다 — 둘 다 구현의
-입력이고 리뷰 관문은 구현 PR 하나면 됩니다. docs `main`에는 마감할 때 구현에서 확정된
-수정과 함께 들어갑니다.
+입력이고 리뷰 관문은 integration으로 들어가는 PR 하나면 됩니다. APP → PRO와 spec → docs PRO
+브랜치는 PR 없이 squash 커밋으로 넣고, 프로젝트가 끝날 때 PRO → integration과 docs PRO →
+`main`을 PR로 엽니다.
 
 ## 사람이 승인하는 자리
 
@@ -188,7 +189,7 @@ spec과 plan은 **구현 전에 브랜치로 올라갑니다.** PR은 열지 않
 1. 제품 및 설계 결정 요약에 대한 사용자 확인
 2. PRD와 프로젝트 문서가 포함된 docs PR 리뷰 및 `main` 병합
 3. Linear 프로젝트·이슈 발행 직전의 명시적 승인
-4. 이슈별 spec PR 리뷰 및 `main` 병합
+4. 프로젝트 마감의 docs PRO → `main` PR 리뷰 및 병합
 5. 충돌, 검증 실패 또는 정본 불일치에 대한 사람의 판단
 
 확인하지 못한 APP 번호, 수치, 계약 상태 또는 문서 경로를 추측해 채우지 않습니다.

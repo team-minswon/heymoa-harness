@@ -68,11 +68,18 @@ owner·source 표가 파일마다 원본이 어디인지 정합니다. 우리 �
 docs 의 공유 체크아웃을 절대 건드리지 않습니다 (`$HOME/.heymoa/moa/rules/reading-docs.md`).
 
 ```bash
-$HOME/.heymoa/moa/scripts/docs-commit.sh --prepare --branch docs/app-123/tool-approval
+$HOME/.heymoa/moa/scripts/docs-commit.sh --prepare --branch docs/app-123/tool-approval \
+  --base docs/pro-15/specs
 # → MOA_DOCS_WT=… MOA_DOCS_BRANCH=… MOA_DOCS_BASE=…
 ```
 
 브랜치는 `docs/app-<번호>/<영문-slug>` 입니다. slug 는 작업 브랜치와 같게 씁니다.
+
+`--base`는 `MOA_PROJECT_BRANCHES=true`일 때 `--prepare`에만 붙입니다. 뒤 호출은 브랜치가
+기억합니다. 이름은 레지스트리 `docs.projectBranch` 형식에 PRO 번호를 넣은 것이고, 원격에
+없으면 스크립트가 `docs.defaultRef`에서 만듭니다. `false`면 `--base` 없이 팝니다. 같은
+프로젝트의 앞선 spec은 이 base에 있으니 1에서 읽을 때 `docs-read.sh --ref <base> --spec`으로
+봅니다.
 
 ## 4. 씁니다
 
@@ -118,7 +125,7 @@ $HOME/.heymoa/moa/scripts/docs-commit.sh --checkpoint \
 ```
 
 `--checkpoint` 는 commit 과 push 까지만 합니다. **PR 을 열지 않습니다** — spec 은 구현의
-입력이고 리뷰 관문은 구현 PR 하나입니다. 문서 PR 을 따로 열면 구현이 머지를 기다리거나
+입력이고 리뷰 관문은 integration PR 하나입니다. 문서 PR 을 따로 열면 구현이 머지를 기다리거나
 머지 전에 시작해서 두 벌이 됩니다.
 
 - 제목은 **명사형**으로 끝냅니다
@@ -140,7 +147,7 @@ $HOME/.heymoa/moa/scripts/docs-commit.sh --checkpoint \
 이어서 실행할 `/moa:plan APP-123`을 안내하고 멈춥니다. plan 은 이 spec 브랜치를 `--ref` 로
 읽습니다. 다음 스킬은 새 세션에서 시작합니다.
 
-spec 브랜치를 `origin/main` 에 합치는 것은 이 단계가 아닙니다. 구현이 끝난 뒤
+spec 브랜치를 base 에 합치는 것은 이 단계가 아닙니다. 구현이 끝난 뒤
 `finalizing-an-issue` 가 spec 수정분과 함께 처리합니다.
 
 ## 하지 않는 것

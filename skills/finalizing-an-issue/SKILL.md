@@ -27,5 +27,6 @@ description: Use when a HeyMoa Linear issue (APP-nnn) is implemented and verifie
   세 곳 중 하나라도 빠지면 마감이 아닙니다.
 - **양식**: spec 수정은 `writing-a-spec/references/spec.md`의 절 구조를 유지합니다. PR 본문은
   `$HOME/.heymoa/moa/rules/writing-a-pr.md`, 완료 댓글은 `tracking.md`의 ⑤입니다.
-- **동기화**: docs가 구현보다 먼저 `main`에 들어갑니다. 이유는 `references/rules.md`에
-  있습니다.
+- **동기화**: docs가 구현보다 먼저 base에 들어갑니다. base는 코드와 같은 계층입니다 —
+  이슈 마감은 commit 동기화(PRO 브랜치, PRO가 없는 레포는 `main`), 프로젝트 마감은
+  PRO → `main` PR. 이유는 `references/rules.md`에 있습니다.

@@ -46,7 +46,12 @@ DOCS="$("$here/scripts/repo-context.sh" MOA_DOCS_ROOT 2>/dev/null)"
 _ref_for() {
   local path="${1:-}" best_len=-1 best_ref
   if [ -n "$override_ref" ]; then
-    printf '%s' "$override_ref"
+    # 브랜치 이름만 주면 원격 것을 읽습니다. 로컬 브랜치는 이 기기에만 있거나 낡았을 수 있습니다.
+    if git -C "$DOCS" show-ref --verify --quiet "refs/remotes/origin/$override_ref"; then
+      printf 'origin/%s' "$override_ref"
+    else
+      printf '%s' "$override_ref"
+    fi
     return 0
   fi
   best_ref="$(jq -r '.docs.defaultRef' "$registry")"

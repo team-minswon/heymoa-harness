@@ -53,6 +53,7 @@ docs 는 `docs-read.sh` 로만 읽습니다 (`$HOME/.heymoa/moa/rules/reading-do
 
 ```bash
 $HOME/.heymoa/moa/scripts/docs-read.sh --spec APP-123     # 없으면 exit 5
+$HOME/.heymoa/moa/scripts/docs-read.sh --ref <docs PRO 브랜치> --spec APP-123   # 프로젝트 진행 중이면 여기
 $HOME/.heymoa/moa/scripts/docs-read.sh --prd PRO-15
 ```
 

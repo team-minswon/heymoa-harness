@@ -34,8 +34,10 @@ docs 레포는 `scripts/docs-read.sh`로만 읽습니다. Read 도구로 `../doc
 5. 여러 문서를 읽을 때도 각 요청을 이 스크립트로 처리합니다. 공유 docs 체크아웃의
    브랜치와 워킹트리 파일은 읽지 않습니다.
 
-`--ref`는 이 플러그인이 `docs-commit.sh --checkpoint`로 만든 브랜치를 다음 세션에서 이어
-읽을 때만 사용합니다. ref는 세션 인계에 기록된 값을 그대로 쓰며 추측하지 않습니다.
+`--ref`는 이 플러그인이 `docs-commit.sh`로 만든 브랜치를 읽을 때만 사용합니다. 세션 인계에
+기록된 checkpoint 브랜치, 또는 같은 프로젝트의 docs PRO 브랜치(`docs.projectBranch`)입니다.
+프로젝트가 끝나기 전에는 그 프로젝트의 spec이 `main`이 아니라 PRO 브랜치에 있습니다. 다른
+프로젝트의 문서는 `main`에서만 읽습니다.
 
 ## 공유 worktree를 읽지 않는 이유
 

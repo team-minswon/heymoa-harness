@@ -233,6 +233,33 @@ else
   bad "PRO → dev 병합 명령이 실패했습니다"
 fi
 git -C "$merge_repo" worktree remove --force "$app_wt" >/dev/null 2>&1
+
+# 하위 APP → 부모 APP 도 PR 없이 같은 스크립트로 squash 합니다. branchHierarchy 레포에서만
+# 있으므로 heymoa-web 인 채로는 exit 3 이어야 하고, heymoa-ai 로 바꾸면 통과해야 합니다.
+parent_wt="$merge_tmp/parent"; child_wt="$merge_tmp/child"
+git -C "$merge_repo" branch feat/app-460/parent pro-42/realtime-context
+git -C "$merge_repo" worktree add -q "$parent_wt" feat/app-460/parent
+git -C "$merge_repo" branch feat/app-461/child feat/app-460/parent
+git -C "$merge_repo" worktree add -q "$child_wt" feat/app-461/child
+printf '%s\n' child >"$child_wt/child.txt"
+git -C "$child_wt" add child.txt && git -C "$child_wt" commit -qm child
+( cd "$parent_wt" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
+  "$S/merge-worktree.sh" "$child_wt" >/dev/null 2>&1 ); rc=$?
+[ $rc -eq 3 ] && ok "계층 없는 레포는 APP → APP 을 거부 (exit 3)" \
+  || bad "계층 없는 레포에서 APP → APP 이 exit $rc 로 끝났습니다 (3 이어야 합니다)"
+git -C "$merge_repo" remote set-url origin git@github.com:team-minswon/heymoa-ai.git
+cp "$fake_bin/pnpm" "$fake_bin/uv"
+before="$(git -C "$parent_wt" rev-list --count HEAD)"
+if ( cd "$parent_wt" && PATH="$fake_bin:$PATH" MOA_TEST_LOG="$verify_log" \
+  "$S/merge-worktree.sh" "$child_wt" >/dev/null 2>&1 ) \
+  && [ "$(git -C "$parent_wt" rev-list --count HEAD)" -eq $((before + 1)) ] \
+  && git -C "$parent_wt" log -1 --format=%s | grep -q '^\[APP-461\]'; then
+  ok "하위 APP를 부모 APP에 commit 하나로 병합"
+else
+  bad "하위 APP → 부모 APP 병합이 실패했거나 commit 하나가 아닙니다"
+fi
+git -C "$merge_repo" worktree remove --force "$child_wt" >/dev/null 2>&1
+git -C "$merge_repo" worktree remove --force "$parent_wt" >/dev/null 2>&1
 git -C "$merge_repo" worktree remove --force "$pro_wt" >/dev/null 2>&1
 rm -rf "$merge_tmp"
 

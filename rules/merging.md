@@ -14,6 +14,20 @@ APP 브랜치  →  PRO 브랜치  →  integration 브랜치
 `MOA_BRANCH_HIERARCHY`가 `true`이고 부모 이슈가 있으면 APP 위에 부모 APP이 한 단계 더
 붙습니다. 어느 조합인지는 `repo-context.sh`가 줍니다.
 
+docs도 같은 계층입니다. spec 브랜치 → docs PRO 브랜치(`docs.projectBranch`) → `main`이고,
+방식도 같습니다. spec → PRO는 `docs-commit.sh --land`가 PR 없이 squash 커밋 하나로 넣고,
+PRO → `main`은 `--finish`가 PR을 열어 rebase로 합칩니다. `MOA_PROJECT_BRANCHES=false`면 spec
+브랜치가 `--land`로 `main`에 squash입니다. 각 단계에서 docs가 코드보다 먼저 들어갑니다.
+
+**docs PR은 PRD 묶음 검토와 프로젝트 마감(PRO → `main`) 두 곳입니다.** 그 밖의 docs 변경은
+commit 동기화입니다. PRO 브랜치 안에서는 그 프로젝트가 인터페이스를 확인하고 실험합니다.
+`main`은 검토가 끝난 것만 받습니다. 이슈마다 PR을 열면 구현이 그 병합을 기다리거나 병합 전에
+시작해 두 벌이 됩니다.
+
+docs 기록도 코드와 같이 **이슈 하나 = 커밋 하나**입니다. squash 커밋 제목은 `[APP-N] …` 또는
+`[PRO-N] …`로 시작하고, `--land`가 이 형식을 확인합니다. PRD 묶음 PR도 `[PRO-N] …`로 squash
+합니다. PRO → `main`만 rebase이고, 그 안의 `[APP-N]` 커밋이 그대로 남습니다.
+
 ## 방식
 
 **방식은 어디로 합치느냐가 정합니다.** 무엇을 합치느냐가 아닙니다.
@@ -55,12 +69,9 @@ squash 커밋이 아직 없습니다. `MOA_ISSUE_MERGE`가 이 레포들에도 `
 
 ## 합치는 방법
 
-`MOA_USES_PR`이 정합니다.
-
-- `true`이면 PR로 합칩니다. **base 브랜치와 올라오는 브랜치를 함께 보고** 버튼을 고릅니다 —
-  base가 APP이나 PRO면 squash, base가 integration이면 올라오는 것이 PRO일 때만 rebase이고
-  APP이면 squash입니다.
-- `false`이면 target worktree에서 로컬로 합칩니다.
+**PR은 integration 관문에서만 엽니다.** APP → PRO와 하위 APP → 부모 APP은 PR 없이 target
+worktree에서 로컬로 합치고 push합니다. 각 PRO 브랜치 안에서는 그 프로젝트가 인터페이스를
+확인하고 실험하며, 리뷰는 integration으로 들어갈 때 한 번입니다.
 
 ```bash
 $HOME/.heymoa/moa/scripts/merge-worktree.sh <source-worktree>
@@ -68,10 +79,17 @@ $HOME/.heymoa/moa/scripts/merge-worktree.sh <source-worktree>
 
 이 스크립트가 계층을 판정하고 rebase, 검증, squash 또는 fast-forward를 순서대로 처리합니다.
 `exit 3`은 전제 위반, `exit 4`는 rebase 충돌입니다. 둘 다 손으로 풀고 다시 실행합니다.
+**push는 하지 않으니** 이어서 직접 올립니다.
 
-이 스크립트는 `APP → PRO`와 `PRO → integration`만 받습니다. PRO 단계가 없는 레포는 모두
-`MOA_USES_PR=true`라서 PR로 합치므로 여기 오지 않습니다. `APP → integration`을 넣으면
-`exit 3`으로 거부합니다.
+integration으로 들어갈 때는 `MOA_USES_PR`이 정합니다.
+
+- `true`이면 PR로 합칩니다. 올라오는 것이 PRO면 rebase, PRO 없는 레포의 APP이면 squash
+  버튼입니다.
+- `false`이면 같은 스크립트로 fast-forward합니다.
+
+이 스크립트는 `APP → PRO`, `APP → 부모 APP`, `PRO → integration`만 받습니다. PRO 단계가 없는
+레포는 모두 `MOA_USES_PR=true`라서 PR로 합치므로 여기 오지 않습니다. `APP → integration`을
+넣으면 `exit 3`으로 거부합니다.
 
 **로컬 병합을 손으로 하지 않습니다.** Git hook은 fast-forward를 빠짐없이 막지 못하므로 병합
 관문으로 쓰지 않습니다. 관문은 이 스크립트 하나입니다.

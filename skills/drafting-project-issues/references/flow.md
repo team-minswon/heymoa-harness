@@ -53,7 +53,7 @@ PR에는 PRD, 프로젝트 보조 문서, 이슈 초안, 의존 관계가 함께
 ```bash
 $HOME/.heymoa/moa/scripts/docs-commit.sh --finish \
   --branch docs/pro-31/<영문-slug> \
-  --title "PRO-31 <프로젝트 이름> 기획과 이슈 초안" \
+  --title "[PRO-31] <프로젝트 이름> 기획과 이슈 초안" \
   --body-file <PR 본문 파일>
 ```
 
@@ -65,8 +65,9 @@ PR 본문 양식은 `$HOME/.heymoa/moa/rules/writing-a-pr.md`가 정합니다. �
 - 아직 닫히지 않은 결정
 - **Linear에는 아직 발행하지 않았음**
 
-PR을 자동으로 병합하지 않습니다. 사람이 `origin/main`에 병합하면 문서 검토가 끝난 것으로
-보며, 별도 GitHub reviewer나 `APPROVED` 리뷰를 요구하지 않습니다.
+PR을 자동으로 병합하지 않습니다. 사람이 `origin/main`에 **squash**로 병합하면 문서 검토가
+끝난 것으로 보며, 별도 GitHub reviewer나 `APPROVED` 리뷰를 요구하지 않습니다. 병합 커밋
+제목은 PR 제목 그대로 `[PRO-31] …`입니다.
 
 ## 5. 병합 대기를 안내합니다
 
