@@ -167,7 +167,6 @@ output, started_at 순으로 보여줍니다. 아직 닫힌 구간이 없으면 
 | `heymoa-server` | `dev` | `./gradlew spotlessCheck build`; 계약 생성 작업 규칙 확인 |
 | `heymoa-web` | `dev` | `pnpm test:run && pnpm verify`; GitHub PR·CI 없이 로컬 병합·검증 |
 | `heymoa-ai` | `dev` | Ruff, mypy, import-linter, pytest; 유료 eval이 섞이지 않도록 옵션 주의 |
-| `heymoa-infra` | `main` | Terraform format·validate; Linear 라벨 없음 |
 | `heymoa-ontology` | `main` | 현재 등록된 검증 명령과 Linear 라벨 없음 |
 | `heymoa-harness` | `main` | `scripts/selfcheck.sh` |
 | `docs` | `main` | plan을 쓰지 않으며 하네스는 `projects/`만 수정 |

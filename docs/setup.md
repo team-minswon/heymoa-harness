@@ -48,7 +48,6 @@ HeyMoa/
 ├── heymoa-server/
 ├── heymoa-web/
 ├── heymoa-ai/
-├── heymoa-infra/
 └── heymoa-ontology/
 ```
 

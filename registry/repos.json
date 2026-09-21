@@ -96,17 +96,6 @@
       ],
       "note": "이슈 계층이 곧 브랜치 계층이다. 자식 이슈는 dev 가 아니라 부모 이슈 브랜치로 PR 없이 squash 한다. pytest 에 -m 을 직접 주면 not eval 이 풀려 과금되는 eval 이 같이 돈다. pathAliases 의 heymoa-agent 는 이 레포의 옛 디렉터리 이름이고, 지난 transcript 의 cwd 가 그 이름이라 계측이 그것도 이 레포로 셉니다."
     },
-    "heymoa-infra": {
-      "github": "team-minswon/heymoa-infra",
-      "integrationBranch": "main",
-      "linearLabel": null,
-      "projectBranches": false,
-      "branchHierarchy": false,
-      "usesPullRequests": true,
-      "planPath": "docs/issues/APP-{n}-{slug}/plan.md",
-      "verify": "terraform -chdir=terraform fmt -check -recursive && terraform -chdir=terraform validate",
-      "note": "Linear 라벨이 없다. 이슈는 라벨 없이 만든다. 최근 커밋에 APP 식별자 관행이 아직 없어서 브랜치 규칙을 처음 적용하는 자리다."
-    },
     "heymoa-ontology": {
       "github": "team-minswon/heymoa-ontology",
       "integrationBranch": "main",

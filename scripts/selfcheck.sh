@@ -155,7 +155,7 @@ grep -q 'mcp__plugin_linear_linear__\*' "$here/commands/project.md" \
   && ok "Linear 발행 명령은 Linear MCP를 허용" || bad "project 명령에 Linear MCP 권한이 없습니다"
 
 head_ "레포 판정"
-for r in docs heymoa-server heymoa-web heymoa-ai heymoa-infra heymoa-ontology heymoa-harness; do
+for r in docs heymoa-server heymoa-web heymoa-ai heymoa-ontology heymoa-harness; do
   d="$HOME/Projects/HeyMoa/$r"
   [ -d "$d" ] || { printf '  ·  %s 는 클론돼 있지 않습니다\n' "$r"; continue; }
   got="$(cd "$d" && "$S/repo-context.sh" MOA_REPO 2>/dev/null)"
@@ -178,12 +178,6 @@ if [ -d "$d" ]; then
   [ "$issue_merge" = squash ] && ok "APP → PRO squash" || bad "APP 병합 방식: $issue_merge"
   [ "$project_merge" = rebase ] && ok "PRO → dev rebase" || bad "PRO 병합 방식: $project_merge"
 fi
-d="$HOME/Projects/HeyMoa/heymoa-infra"
-if [ -d "$d" ]; then
-  enabled="$(cd "$d" && "$S/repo-context.sh" MOA_PROJECT_BRANCHES 2>/dev/null)"
-  [ "$enabled" = false ] && ok "infra 는 기존 브랜치 유지" || bad "infra 프로젝트 브랜치 계층: $enabled"
-fi
-
 head_ "APP worktree 를 PRO worktree 로 병합"
 merge_tmp="$(mktemp -d)"
 merge_repo="$merge_tmp/repo"
