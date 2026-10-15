@@ -128,6 +128,17 @@
       "planPath": null,
       "verify": null,
       "note": "문서 정본. 여기서는 plan 을 쓰지 않는다. 하네스가 projects/ 에만 쓰는 대상 레포다."
+    },
+    "heymoa-lab": {
+      "github": "team-minswon/heymoa-lab",
+      "integrationBranch": "main",
+      "linearLabel": null,
+      "projectBranches": false,
+      "branchHierarchy": false,
+      "usesPullRequests": false,
+      "planPath": null,
+      "verify": null,
+      "note": "EC2 인스턴스 heymoa-lab(i-025c1d73572dd98d1) 의 ~/heymoa-lab 이 작업 트리이고 deploy key 로 push 한다. 등록 뒤 일상 손질은 이슈 없이 main 에 직접 커밋한다. 검증은 띄운 환경 번호를 받아 ./lab doctor <n> · ./lab safety <n> 로 하므로 verify 를 두지 않는다. 채점·루브릭·로더는 heymoa-ai benchmarks/ 에 있다."
     }
   }
 }
